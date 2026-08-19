@@ -57,22 +57,39 @@ def icon_path(project_root: Path) -> Path:
     return project_root / "apps" / "desktop" / "assets" / "icon.png"
 
 
-def resolve_exec_command() -> str:
+def resolve_exec_command(project_root: Optional[Path] = None) -> str:
     """Build the absolute ``Exec=`` command line for ``hermes desktop``.
 
-    Prefer the real ``hermes`` executable (argv[0] or PATH). When Hermes
-    runs as a module with no launcher installed, use the current
-    interpreter, also absolute.
+    Prefer a stable installed ``hermes`` wrapper. When a source install is
+    running through ``PROJECT_ROOT/hermes``, ``sys.argv[0]`` names that source
+    script even though its ``/usr/bin/env python3`` shebang is unsafe from an
+    XDG launcher with a minimal PATH. Prefer a distinct ``hermes`` found on
+    PATH (for example ``~/.local/bin/hermes``); otherwise invoke the source
+    script with the checkout venv's Python, preserving the venv symlink path.
     """
     from hermes_cli.relaunch import resolve_hermes_bin
 
     bin_path = resolve_hermes_bin()
     if bin_path:
-        argv = [str(Path(bin_path).resolve()), "desktop"]
+        resolved_bin = Path(bin_path).absolute()
+        source_launcher = (project_root / "hermes").resolve() if project_root else None
+        if source_launcher is not None and resolved_bin.resolve() == source_launcher:
+            path_bin = shutil.which("hermes")
+            if path_bin and Path(path_bin).resolve() != source_launcher:
+                argv = [str(Path(path_bin).absolute()), "desktop"]
+            else:
+                venv_python = (project_root / "venv" / "bin" / "python").absolute()
+                interpreter = (
+                    venv_python
+                    if venv_python.is_file() and os.access(venv_python, os.X_OK)
+                    else Path(sys.executable).absolute()
+                )
+                argv = [str(interpreter), str(source_launcher), "desktop"]
+        else:
+            argv = [str(resolved_bin), "desktop"]
     else:
-        argv = [str(Path(sys.executable).resolve()), "-m", "hermes_cli.main", "desktop"]
+        argv = [str(Path(sys.executable).absolute()), "-m", "hermes_cli.main", "desktop"]
     return " ".join(_quote_exec_arg(a) for a in argv)
-
 
 def _quote_exec_arg(arg: str) -> str:
     """Quote one ``Exec`` argument per the desktop entry spec.
@@ -154,7 +171,7 @@ def install_desktop_entry(project_root: Path) -> Optional[Path]:
     # Use the themed name when the checkout has no icon (a lite or
     # packaged install). A broken absolute path renders as no icon.
     icon_value = str(icon) if icon.is_file() else "hermes"
-    contents = render_desktop_entry(resolve_exec_command(), icon_value)
+    contents = render_desktop_entry(resolve_exec_command(project_root), icon_value)
 
     try:
         entry_path.parent.mkdir(parents=True, exist_ok=True)

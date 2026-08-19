@@ -52,11 +52,16 @@ vi.mock('@/store/profile', () => ({
   profileLabel: (profile: { display_name?: string; name: string }) =>
     (profile.display_name ?? '').trim() || profile.name,
   refreshActiveProfile: vi.fn().mockResolvedValue(undefined),
+  selectAgent: vi.fn(),
   selectProfile: vi.fn(),
   setProfileColor: vi.fn(),
   setProfileOrder: vi.fn(),
   setShowAllProfiles: vi.fn(),
   sortByProfileOrder: (profiles: unknown[]) => profiles
+}))
+
+vi.mock('@/store/session', () => ({
+  $connection: atom({ mode: 'local' })
 }))
 
 vi.mock('@/store/profile-share', () => ({

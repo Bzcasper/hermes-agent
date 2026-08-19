@@ -76,6 +76,46 @@ def test_installed_entry_is_executable(tmp_path, xdg_home, monkeypatch):
     assert entry.stat().st_mode & stat.S_IXUSR
 
 
+def test_source_launcher_prefers_distinct_path_wrapper(tmp_path, xdg_home, monkeypatch):
+    root = _make_project(tmp_path)
+    source_launcher = root / "hermes"
+    source_launcher.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    source_launcher.chmod(0o755)
+    wrapper = tmp_path / "bin" / "hermes"
+    wrapper.parent.mkdir()
+    wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    monkeypatch.setattr("hermes_cli.relaunch.resolve_hermes_bin", lambda: str(source_launcher))
+    monkeypatch.setattr(lde.shutil, "which", lambda name: str(wrapper) if name == "hermes" else None)
+    monkeypatch.setattr(lde, "refresh_desktop_databases", lambda _dir: [])
+
+    entry = lde.install_desktop_entry(root)
+    exec_line = _parse(entry.read_text(encoding="utf-8"))["Exec"]
+
+    assert exec_line == f"{wrapper} desktop"
+
+
+def test_source_launcher_preserves_checkout_venv_symlink(tmp_path, xdg_home, monkeypatch):
+    root = _make_project(tmp_path)
+    source_launcher = root / "hermes"
+    source_launcher.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    source_launcher.chmod(0o755)
+    base_python = tmp_path / "base-python"
+    base_python.write_text("", encoding="utf-8")
+    base_python.chmod(0o755)
+    venv_python = root / "venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.symlink_to(base_python)
+    monkeypatch.setattr("hermes_cli.relaunch.resolve_hermes_bin", lambda: str(source_launcher))
+    monkeypatch.setattr(lde.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(lde, "refresh_desktop_databases", lambda _dir: [])
+
+    entry = lde.install_desktop_entry(root)
+    exec_line = _parse(entry.read_text(encoding="utf-8"))["Exec"]
+
+    assert exec_line == f"{venv_python.absolute()} {source_launcher.resolve()} desktop"
+
+
 def test_exec_falls_back_to_interpreter_module(tmp_path, xdg_home, monkeypatch):
     root = _make_project(tmp_path)
     monkeypatch.setattr("hermes_cli.relaunch.resolve_hermes_bin", lambda: None)

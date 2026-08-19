@@ -13,7 +13,13 @@ import {
   storedStringRecord
 } from '@/lib/storage'
 import { invalidateCronModelImpactScopeState } from '@/store/cron-model-impact-scope'
-import { $gateway, openGatewayForProfile, prepareGatewayForAgent, prepareGatewayForProfile } from '@/store/gateway'
+import {
+  $gateway,
+  activeGatewayConnectionId,
+  openGatewayForProfile,
+  prepareGatewayForAgent,
+  prepareGatewayForProfile
+} from '@/store/gateway'
 import { setConnection } from '@/store/session'
 import { resetStarmapGraph } from '@/store/starmap'
 import type { ProfileInfo } from '@/types/hermes'
@@ -523,6 +529,28 @@ export function selectProfile(name: string): void {
   }
 
   void ensureGatewayProfile(target)
+}
+
+// Switch to a profile on a specific registered connection. Unlike the legacy
+// profile picker this keeps the Desktop's primary registry connection intact:
+// only the active agent socket moves to `(connectionId, profile)`. The explicit
+// source identity matters when two machines expose the same profile name.
+export function selectAgent(connectionId: string, name: string): void {
+  const target = normalizeProfileKey(name)
+  const source = connectionId.trim() || 'local'
+  const activeSource = activeGatewayConnectionId() ?? 'local'
+
+  const switching =
+    $showAllProfiles.get() || target !== normalizeProfileKey($activeGatewayProfile.get()) || source !== activeSource
+
+  $showAllProfiles.set(false)
+  $newChatProfile.set(target)
+
+  if (switching) {
+    requestFreshSession()
+  }
+
+  void ensureGatewayAgent(source, target)
 }
 
 // Start a fresh session in `name` WITHOUT collapsing the "All profiles" browse

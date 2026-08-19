@@ -55,6 +55,7 @@ import {
   normalizeProfileKey,
   profileLabel,
   refreshActiveProfile,
+  selectAgent,
   selectProfile,
   setProfileColor,
   setProfileOrder,
@@ -62,6 +63,7 @@ import {
   sortByProfileOrder
 } from '@/store/profile'
 import { runExportProfileFlow, runImportProfileFlow } from '@/store/profile-share'
+import { $connection } from '@/store/session'
 import type { ProfileInfo } from '@/types/hermes'
 
 import { CreateProfileDialog } from '../../profiles/create-profile-dialog'
@@ -78,6 +80,18 @@ const RAIL_GAP = 4 // px — matches gap-1 between squares.
 // drag targets, endless horizontal scroll), so the rail collapses to a compact
 // select. Drag-reorder and long-press-recolor live only on the squares path.
 const PROFILE_DROPDOWN_THRESHOLD = 13
+
+
+type AgentDropdownRow = {
+  connectionId: string
+  connectionLabel: string
+  profile: string
+}
+
+type AgentRosterData = {
+  agents: AgentDropdownRow[]
+  sources: Array<{ connectionId: string }>
+}
 
 // Neighbors reflow on RAIL_TRANSITION; the dragged square glides between
 // snapped cells on the snappier DRAG_TRANSITION. Both come from the SHARED
@@ -114,6 +128,7 @@ export function ProfileRail() {
   const profiles = useStore($profiles)
   const scope = useStore($profileScope)
   const gatewayProfile = useStore($activeGatewayProfile)
+  const activeConnection = useStore($connection)
   const order = useStore($profileOrder)
   const colors = useStore($profileColors)
   const navigate = useNavigate()
@@ -154,10 +169,40 @@ export function ProfileRail() {
     // `condensed` swaps the strip out for the dropdown (ref goes null/back).
   }, [condensed])
 
+  const rosterBridge = window.hermesDesktop?.getAgentRoster
+  const [rosterData, setRosterData] = useState<AgentRosterData | null>(null)
+
+  useEffect(() => {
+    if (!rosterBridge) {
+      setRosterData(null)
+
+      return
+    }
+
+    let cancelled = false
+
+    const refresh = () =>
+      rosterBridge()
+        .then(data => !cancelled && setRosterData(data))
+        .catch(() => undefined)
+
+    void refresh()
+    const interval = window.setInterval(refresh, 15_000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [rosterBridge])
+
+  const unionAgents = rosterData?.agents ?? []
+  const unionMode = (rosterData?.sources.length ?? 0) > 1
+
   const isAll = scope === ALL_PROFILES
   const activeKey = normalizeProfileKey(gatewayProfile)
+  const activeSource = (activeConnection?.connectionId ?? '').trim() || 'local'
   const defaultProfile = profiles.find(profile => profile.is_default)
-  const onDefault = !isAll && activeKey === 'default'
+  const onDefault = !isAll && activeKey === 'default' && activeSource === 'local'
 
   const named = sortByProfileOrder(
     profiles.filter(profile => !profile.is_default),
@@ -258,7 +303,18 @@ export function ProfileRail() {
         />
       )}
 
-      {condensed ? (
+      {unionMode ? (
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <AgentDropdown
+            activeConnectionId={activeSource}
+            activeProfile={isAll ? null : activeKey}
+            agents={unionAgents}
+            onSelect={(connectionId, profile) => selectAgent(connectionId, profile)}
+          />
+          <AddProfileButton label={p.newProfile} onClick={() => setCreateOpen(true)} />
+          <ImportProfileButton label={p.importProfile} />
+        </div>
+      ) : condensed ? (
         // Condensed path: one compact dropdown instead of N squares. No drag
         // reorder, no long-press recolor, no per-square context menu — Manage
         // covers rename/delete at this scale.
@@ -472,6 +528,55 @@ function ImportProfileButton({ label }: { label: string }) {
         <Codicon name="cloud-download" size="0.75rem" />
       </button>
     </Tip>
+  )
+}
+
+
+function AgentDropdown({
+  activeConnectionId,
+  activeProfile,
+  agents,
+  onSelect
+}: {
+  activeConnectionId: string
+  activeProfile: null | string
+  agents: AgentDropdownRow[]
+  onSelect: (connectionId: string, profile: string) => void
+}) {
+  const { t } = useI18n()
+  const value = activeProfile ? `${activeConnectionId}::${activeProfile}` : ''
+
+  const rows = [...agents].sort((a, b) => {
+    const source = a.connectionLabel.localeCompare(b.connectionLabel)
+
+    return source || a.profile.localeCompare(b.profile)
+  })
+
+  return (
+    <Select
+      onValueChange={next => {
+        const sep = next.indexOf('::')
+
+        if (sep > 0) {
+          onSelect(next.slice(0, sep), next.slice(sep + 2))
+        }
+      }}
+      value={rows.some(row => `${row.connectionId}::${row.profile}` === value) ? value : ''}
+    >
+      <SelectTrigger aria-label={t.profiles.title} className="min-w-0 flex-1" size="xs">
+        <SelectValue placeholder={t.profiles.title} />
+      </SelectTrigger>
+      <SelectContent collisionPadding={{ bottom: 44, left: 8, right: 8, top: 8 }} side="top">
+        {rows.map(row => (
+          <SelectItem key={`${row.connectionId}::${row.profile}`} value={`${row.connectionId}::${row.profile}`}>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ProfileGlyph aria-hidden="true" color={null} isDefault={row.profile === 'default'} name={row.profile} />
+              <span className="truncate">{row.profile} — {row.connectionLabel}</span>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
