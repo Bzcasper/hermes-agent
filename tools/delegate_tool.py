@@ -3824,10 +3824,15 @@ def delegate_task(
     # resolved tool names around each construction under a lock, so child
     # toolset resolution never leaks into the parent (shared with the plugin
     # subagent-lifecycle API).
+    # ROOT FIX: honor per-task model override (swarm shards free/nvidia/local)
+    # when the task supplies a 'model' key, instead of forcing all children
+    # onto creds["model"]. This is what enables 14-way model rotation.
     children = []
     for i, t in enumerate(task_list):
-        # Per-task role beats top-level; normalise again so unknown
-        # per-task values warn and degrade to leaf uniformly.
+        # Per-task model beats delegation default — lets swarm rotate shards
+        _raw_m = t.get("model")
+        _task_model = _raw_m.strip() if isinstance(_raw_m, str) and _raw_m.strip() else None
+        _eff_model = _task_model or creds["model"]
         effective_role = _normalize_role(t.get("role") or top_role)
         # T1-24: schema'd tasks get the contract appended to their context
         # so the child knows the expected output shape before it starts.
@@ -3845,7 +3850,7 @@ def delegate_task(
                 # Subagents always inherit the parent's toolsets; the model
                 # cannot choose or narrow them (no model-facing toolsets arg).
                 toolsets=None,
-                model=creds["model"],
+                model=_eff_model,
                 max_iterations=effective_max_iter,
                 task_count=n_tasks,
                 parent_agent=parent_agent,
