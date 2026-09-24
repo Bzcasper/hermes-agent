@@ -24,11 +24,13 @@ logger = logging.getLogger("hermes_cli.main")
 def _pyproject_project(debug_fmt: str | None = None) -> dict | None:
     """``[project]`` table of pyproject.toml, or ``None`` when absent/unreadable."""
     from hermes_cli.main import PROJECT_ROOT
+
     pyproject = PROJECT_ROOT / "pyproject.toml"
     if not pyproject.is_file():
         return None
     try:
         import tomllib
+
         with pyproject.open("rb") as handle:
             project = tomllib.load(handle).get("project", {})
     except Exception as exc:
@@ -54,6 +56,7 @@ def _parse_requirements(raw_deps: list[str]) -> list[tuple[str, "object | None",
     parsed: list[tuple[str, "object | None", str]] = []
     try:
         from packaging.requirements import Requirement  # type: ignore
+
         for spec in raw_deps:
             try:
                 req = Requirement(spec)
@@ -92,11 +95,13 @@ def _load_installable_optional_extras(group: str = "all") -> list[str]:
 # See #58004.
 def _update_marker_path() -> Path:
     from hermes_cli.main import PROJECT_ROOT
+
     return PROJECT_ROOT / ".update-incomplete"
 
 
 def _lazy_refresh_marker_path() -> Path:
     from hermes_cli.main import PROJECT_ROOT
+
     return PROJECT_ROOT / ".lazy-refresh-incomplete"
 
 
@@ -104,7 +109,10 @@ def _pytest_owns_live_checkout(root: Path) -> bool:
     """True under pytest when ``root`` is this checkout: unsandboxed update/recovery tests must
     neither litter the live repo root with breadcrumbs (false-arming the developer's next launch)
     nor run a real reinstall against the executing venv (cf. ``managed_scope._under_pytest``)."""
-    return "PYTEST_CURRENT_TEST" in os.environ and root == Path(__file__).resolve().parent.parent
+    return (
+        "PYTEST_CURRENT_TEST" in os.environ
+        and root == Path(__file__).resolve().parent.parent
+    )
 
 
 def _clear_marker_file(path: Path, *, label: str) -> None:
@@ -183,6 +191,7 @@ def _recover_from_interrupted_install() -> None:
     recover while the others skip.
     """
     from hermes_cli.main import PROJECT_ROOT
+
     if _pytest_owns_live_checkout(PROJECT_ROOT):
         return
     lazy_marker = _lazy_refresh_marker_path().exists()
@@ -214,7 +223,8 @@ def _recover_lazy_refresh_marker_locked() -> None:
     """Heal ``.lazy-refresh-incomplete`` via confirmed import-probe repair."""
     print(
         "⚠ A previous lazy-backend refresh may have left the venv unhealthy — "
-        "running import-based package repair...")
+        "running import-based package repair..."
+    )
     install_prefix, install_env = _default_venv_install_target()
     status = _repair_venv_via_import_probes(install_prefix, env=install_env)
     if status in ("healthy", "repaired"):
@@ -223,16 +233,21 @@ def _recover_lazy_refresh_marker_locked() -> None:
         return
     indeterminate = status == "indeterminate"
     problem = (
-        "Import probes unavailable — cannot confirm venv health." if indeterminate
-        else "Lazy-refresh package repair incomplete.")
+        "Import probes unavailable — cannot confirm venv health."
+        if indeterminate
+        else "Lazy-refresh package repair incomplete."
+    )
     print(f"  ⚠ {problem} Leaving `.lazy-refresh-incomplete` for the next launch.")
     if indeterminate:
         return
     print("  Recover manually with:")
-    all_specs = _lazy_refresh_repair_specs(sorted(set(_LAZY_REFRESH_REPAIR_PACKAGES.values())))
+    all_specs = _lazy_refresh_repair_specs(
+        sorted(set(_LAZY_REFRESH_REPAIR_PACKAGES.values()))
+    )
     print(
         f"    {' '.join(install_prefix)} install --force-reinstall "
-        + " ".join(shlex.quote(s) for s in all_specs))
+        + " ".join(shlex.quote(s) for s in all_specs)
+    )
 
 
 def _recover_core_update_marker_locked() -> None:
@@ -243,9 +258,11 @@ def _recover_core_update_marker_locked() -> None:
     clear the breadcrumb too early.
     """
     from hermes_cli.main import PROJECT_ROOT
+
     print(
         "⚠ A previous `hermes update` was interrupted mid-install — "
-        "finishing dependency installation now...")
+        "finishing dependency installation now..."
+    )
 
     # Windows: a ``hermes.exe`` launch has the launcher as an ancestor; the quarantined full
     # reinstall can still replace it. Package-only repair is first aid and NEVER clears the marker.
@@ -257,7 +274,8 @@ def _recover_core_update_marker_locked() -> None:
         print(
             "  → Running from hermes.exe; applying package-only first aid, "
             "then quarantined full reinstall (core marker stays until that "
-            "succeeds)...")
+            "succeeds)..."
+        )
         _repair_venv_via_import_probes(install_prefix, env=install_env)
     try:
         from hermes_cli import _install_repair as _ir
@@ -265,6 +283,7 @@ def _recover_core_update_marker_locked() -> None:
         # ensure_uv bootstraps uv itself when missing (the early pass's stdlib-only lookup
         # cannot), so a venv whose uv vanished mid-update still heals.
         from hermes_cli.managed_uv import ensure_uv
+
         ensure_uv()
         # Shared stdlib executor: late path and pre-import early pass run exactly the same
         # reinstall. Its own stdout→stderr redirect nests harmlessly inside ours.
@@ -276,16 +295,20 @@ def _recover_core_update_marker_locked() -> None:
         logger.debug("Interrupted-install recovery failed: %s", exc)
         print("✗ Could not auto-recover the interrupted install.")
         manual = (
-            "  Hermes is still running from the launcher that needs "
-            "replacing. Close other Hermes windows, restart from a "
-            "different terminal, then run:",
-            f'    cd /d "{PROJECT_ROOT}"',
-            f'    "{sys.executable}" -m pip install -e ".[all]"',
-        ) if self_locked else (
-            "  Recover manually with:",
-            f"    cd {PROJECT_ROOT}",
-            f"    {sys.executable} -m ensurepip --upgrade",
-            f"    {sys.executable} -m pip install -e '.[all]'",
+            (
+                "  Hermes is still running from the launcher that needs "
+                "replacing. Close other Hermes windows, restart from a "
+                "different terminal, then run:",
+                f'    cd /d "{PROJECT_ROOT}"',
+                f'    "{sys.executable}" -m pip install -e ".[all]"',
+            )
+            if self_locked
+            else (
+                "  Recover manually with:",
+                f"    cd {PROJECT_ROOT}",
+                f"    {sys.executable} -m ensurepip --upgrade",
+                f"    {sys.executable} -m pip install -e '.[all]'",
+            )
         )
         for line in manual:
             print(line)
@@ -315,9 +338,16 @@ def _windows_shim_in_process_chain() -> Path | None:
         return None
 
     main_mod = sys.modules.get("__main__")
-    candidates = [*sys.argv[:1], *filter(None, (
-        getattr(main_mod, "__file__", None),
-        getattr(getattr(main_mod, "__spec__", None), "origin", None)))]
+    candidates = [
+        *sys.argv[:1],
+        *filter(
+            None,
+            (
+                getattr(main_mod, "__file__", None),
+                getattr(getattr(main_mod, "__spec__", None), "origin", None),
+            ),
+        ),
+    ]
     for candidate in candidates:
         matched = _match(candidate)
         if matched is not None:
@@ -352,6 +382,7 @@ def _windows_shim_ancestor(_match) -> tuple[Path, int] | None:
     """``(shim, pid)`` of the nearest process in our chain (self first) whose executable IS a shim."""
     with contextlib.suppress(Exception):
         import psutil
+
         me = psutil.Process()
         for proc in [me] + list(me.parents()):
             try:
@@ -381,7 +412,9 @@ def _windows_running_hermes_launcher_locked() -> bool:
 _UPDATE_REEXEC_ENV = "HERMES_UPDATE_REEXEC"
 
 
-def _reexec_dependency_sync_off_windows_shim(gateway_resume: dict | None = None) -> bool:
+def _reexec_dependency_sync_off_windows_shim(
+    gateway_resume: dict | None = None,
+) -> bool:
     """Hand the dependency sync to the venv interpreter, off the console shim.
 
     Returns True when a child was spawned and the caller must exit at once (releasing the
@@ -413,21 +446,28 @@ def _reexec_dependency_sync_off_windows_shim(gateway_resume: dict | None = None)
         return False
     from hermes_constants import venv_python_path
     from hermes_cli.update_handoff import detached_shim_child_env
+
     python_exe = venv_python_path(shim.parent.parent, windows=True)
     cmd = [str(python_exe), "-m", "hermes_cli.main", *sys.argv[1:]]
     if python_exe.is_file():
         try:
             subprocess.Popen(
-                cmd, env=detached_shim_child_env({**os.environ, _UPDATE_REEXEC_ENV: "1"}, gateway_resume),
-                stdin=subprocess.DEVNULL)
+                cmd,
+                env=detached_shim_child_env(
+                    {**os.environ, _UPDATE_REEXEC_ENV: "1"}, gateway_resume
+                ),
+                stdin=subprocess.DEVNULL,
+            )
             if gateway_resume is not None:
                 gateway_resume["resume_needed"] = False
             print(
                 f"→ Windows: {shim.name} cannot replace itself while it runs; "
-                "finishing the dependency install under the venv Python.")
+                "finishing the dependency install under the venv Python."
+            )
             print(
                 "  The code update is already applied. The install continues "
-                "below and this shell returns right away.")
+                "below and this shell returns right away."
+            )
             return True
         except OSError as exc:
             logger.debug("Dependency-sync hand-off via %s failed: %s", python_exe, exc)
@@ -440,13 +480,16 @@ def _reexec_dependency_sync_off_windows_shim(gateway_resume: dict | None = None)
 def _default_venv_install_target() -> tuple[list[str], dict[str, str] | None]:
     """Return ``(install_cmd_prefix, env)`` for the project venv when possible."""
     from hermes_cli.main import PROJECT_ROOT
+
     try:
         from hermes_cli.managed_uv import ensure_uv
+
         uv_bin = ensure_uv()
     except Exception:
         uv_bin = None
     if uv_bin:
         from hermes_constants import project_venv_dir
+
         venv_dir = project_venv_dir(PROJECT_ROOT) or PROJECT_ROOT / "venv"
         env = {**os.environ, "VIRTUAL_ENV": str(venv_dir)}
         if _is_termux_env(env):
@@ -457,13 +500,17 @@ def _default_venv_install_target() -> tuple[list[str], dict[str, str] | None]:
 
 
 def _run_install_with_heartbeat(
-    cmd: list[str], *, env: dict[str, str] | None = None, heartbeat_interval_seconds: int = 30
+    cmd: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    heartbeat_interval_seconds: int = 30,
 ) -> None:
     """Run a dependency install, printing an elapsed-time heartbeat while pip/uv is silent.
 
     Resolvers/build backends compiling Rust/C extensions can stay quiet for minutes.
     """
     from hermes_cli.main import PROJECT_ROOT
+
     done = threading.Event()
     start = _time.time()
 
@@ -474,7 +521,8 @@ def _run_install_with_heartbeat(
             print(
                 f"  … still installing dependencies ({elapsed}s elapsed)"
                 " — compiling Rust/C extensions can take several minutes",
-                flush=True)
+                flush=True,
+            )
 
     t = threading.Thread(target=_heartbeat, daemon=True)
     t.start()
@@ -489,13 +537,17 @@ def _run_install_with_heartbeat(
         # reset — this protects updates initiated from bases that ship
         # it. (managed_uv.py gets the same fix AND is imported lazily
         # after the reset, so its sync is protected even on old bases.)
-        subprocess.run(cmd, cwd=PROJECT_ROOT, check=True, env=env, stderr=subprocess.STDOUT)
+        subprocess.run(
+            cmd, cwd=PROJECT_ROOT, check=True, env=env, stderr=subprocess.STDOUT
+        )
     finally:
         done.set()
         t.join(timeout=0.2)
 
 
-def _run_repair_step(run, cmd: list[str], *, log_msg: str, fail_msg: str | None, **kwargs) -> bool:
+def _run_repair_step(
+    run, cmd: list[str], *, log_msg: str, fail_msg: str | None, **kwargs
+) -> bool:
     """``run(cmd, **kwargs)``; on ``CalledProcessError`` log + print the failure and return False."""
     try:
         run(cmd, **kwargs)
@@ -522,6 +574,7 @@ def _venv_scripts_dir() -> Path | None:
     """Return the venv Scripts directory if we're running inside the project venv."""
     from hermes_cli.main import PROJECT_ROOT
     from hermes_constants import project_venv_dir, venv_bin_dir
+
     venv_dir = project_venv_dir(PROJECT_ROOT)
     if venv_dir is None:
         return None
@@ -534,7 +587,11 @@ def _hermes_exe_shims(scripts_dir: Path) -> list[Path]:
     only; POSIX shims are plain scripts replaced atomically."""
     if not _is_windows():
         return []
-    names = set(_load_console_script_names()) or {"hermes", "hermes-agent", "hermes-acp"}
+    names = set(_load_console_script_names()) or {
+        "hermes",
+        "hermes-agent",
+        "hermes-acp",
+    }
     # Not a [project.scripts] entry point, but older update/install paths still
     # rewrite and quarantine it.
     names.add("hermes-gateway")
@@ -592,10 +649,12 @@ def _quarantine_running_hermes_exe(
         # nothing now, moves a later repaired shim aside at boot). Report; let uv try its luck.
         print(
             f"  ⚠ Could not quarantine {shim.name} ({last_exc.__class__.__name__}: "
-            f"another process is holding it open).")
+            f"another process is holding it open)."
+        )
         print(
             "    Close Hermes Desktop, exit other `hermes` REPLs, stop the "
-            "gateway, or pause AV scanning, then re-run `hermes update`.")
+            "gateway, or pause AV scanning, then re-run `hermes update`."
+        )
         if failed_out is not None:
             failed_out.append(shim.name)
 
@@ -606,7 +665,9 @@ _PENDING_RENAME_KEY = r"SYSTEM\CurrentControlSet\Control\Session Manager"
 _PENDING_RENAME_VALUE = "PendingFileRenameOperations"
 
 
-def _filter_pending_shim_renames(entries: list[str], shims: list[Path]) -> tuple[list[str], int]:
+def _filter_pending_shim_renames(
+    entries: list[str], shims: list[Path]
+) -> tuple[list[str], int]:
     """Drop our ``<shim>`` -> ``<shim>.old.<stamp>`` pairs from a PendingFileRenameOperations
     value (a flat REG_MULTI_SZ of (source, target) pairs shared with other installers).
     Returns the entries to keep and how many pairs were dropped."""
@@ -624,7 +685,9 @@ def _filter_pending_shim_renames(entries: list[str], shims: list[Path]) -> tuple
     for index in range(0, len(entries) - 1, 2):
         source, target = entries[index], entries[index + 1]
         source_norm = _norm(source)
-        if source_norm in shim_paths and _norm(target).startswith(f"{source_norm}.old."):
+        if source_norm in shim_paths and _norm(target).startswith(
+            f"{source_norm}.old."
+        ):
             removed += 1
         else:
             kept.extend((source, target))
@@ -641,18 +704,25 @@ def _cleanup_pending_shim_renames(scripts_dir: Path) -> int:
         return 0
     try:
         import winreg
+
         with winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE, _PENDING_RENAME_KEY, 0,
+            winreg.HKEY_LOCAL_MACHINE,
+            _PENDING_RENAME_KEY,
+            0,
             winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE,
         ) as key:
             entries, value_type = winreg.QueryValueEx(key, _PENDING_RENAME_VALUE)
             if value_type != winreg.REG_MULTI_SZ or not isinstance(entries, list):
                 return 0
-            kept, removed = _filter_pending_shim_renames(entries, _hermes_exe_shims(scripts_dir))
+            kept, removed = _filter_pending_shim_renames(
+                entries, _hermes_exe_shims(scripts_dir)
+            )
             if not removed:
                 return 0
             if kept:
-                winreg.SetValueEx(key, _PENDING_RENAME_VALUE, 0, winreg.REG_MULTI_SZ, kept)
+                winreg.SetValueEx(
+                    key, _PENDING_RENAME_VALUE, 0, winreg.REG_MULTI_SZ, kept
+                )
             else:
                 winreg.DeleteValue(key, _PENDING_RENAME_VALUE)
             return removed
@@ -681,11 +751,16 @@ class ShimQuarantineError(RuntimeError):
 
     def __init__(self, failed_shims: list[str]):
         self.failed_shims = list(failed_shims)
-        super().__init__("could not quarantine live shim(s): " + ", ".join(self.failed_shims))
+        super().__init__(
+            "could not quarantine live shim(s): " + ", ".join(self.failed_shims)
+        )
 
 
 def _run_quarantined_install(
-    cmd: list[str], *, env: dict[str, str] | None = None, scripts_dir: Path | None = None,
+    cmd: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    scripts_dir: Path | None = None,
     strict_quarantine: bool = False,
 ) -> None:
     """Run an editable install, quarantining the running ``hermes.exe`` first.
@@ -757,8 +832,10 @@ def _cleanup_quarantined_exes(scripts_dir: Path | None = None) -> None:
     now = _time.time()
     try:
         candidates = [
-            (stamp, stale) for stale in scripts_dir.glob("*.exe.old.*")
-            if (stamp := _quarantine_stamp_ms(stale)) is not None]
+            (stamp, stale)
+            for stale in scripts_dir.glob("*.exe.old.*")
+            if (stamp := _quarantine_stamp_ms(stale)) is not None
+        ]
     except OSError:
         return
     # Newest first by PARSED stamp: lexicographic order breaks when a stray ``.old.999`` exists.
@@ -782,11 +859,16 @@ def _cleanup_quarantined_exes(scripts_dir: Path | None = None) -> None:
 # stdlib-only ``_early_recovery`` module so the early and full recovery layers never drift.
 # See #57828.
 _LAZY_REFRESH_IMPORT_PROBES: tuple[tuple[str, str], ...] = (
-    _early_recovery_mod.LAZY_REFRESH_IMPORT_PROBES)
-_LAZY_REFRESH_REPAIR_PACKAGES: dict[str, str] = _early_recovery_mod.LAZY_REFRESH_REPAIR_PACKAGES
+    _early_recovery_mod.LAZY_REFRESH_IMPORT_PROBES
+)
+_LAZY_REFRESH_REPAIR_PACKAGES: dict[str, str] = (
+    _early_recovery_mod.LAZY_REFRESH_REPAIR_PACKAGES
+)
 
 
-def _run_package_only_install(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
+def _run_package_only_install(
+    cmd: list[str], *, env: dict[str, str] | None = None
+) -> None:
     """Package-only pip/uv install — no shim quarantine: ``--force-reinstall <pkg>`` never rewrites
     ``hermes.exe``, and the quarantine path would rename shims uv then never recreates.
 
@@ -802,7 +884,8 @@ def _lazy_refresh_repair_specs(packages: list[str]) -> list[str]:
         return packages
     name_to_spec = {
         name.lower(): head
-        for name, _, head in _parse_requirements(project.get("dependencies", []) or [])}
+        for name, _, head in _parse_requirements(project.get("dependencies", []) or [])
+    }
     return [name_to_spec.get(pkg.lower(), pkg) for pkg in packages]
 
 
@@ -811,9 +894,12 @@ def _venv_probe(venv_python: Path, script: str, *args: str, env: dict[str, str] 
     return subprocess.run(
         [str(venv_python), "-c", script, *args],
         capture_output=True,
-        text=True, encoding="utf-8", errors="replace",
+        text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
-        env=env)
+        env=env,
+    )
 
 
 def _nonblank_lines(text: str) -> list[str]:
@@ -821,7 +907,8 @@ def _nonblank_lines(text: str) -> list[str]:
 
 
 def _detect_broken_lazy_refresh_imports(
-    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None) -> list[str] | None:
+    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None
+) -> list[str] | None:
     """Probe lazy-refresh packages via real imports: ``[]`` all clean, ``[dist, ...]`` failures,
     ``None`` when the probe could not run (no venv Python, subprocess failure, non-zero exit)
     — *indeterminate*, not healthy."""
@@ -829,7 +916,8 @@ def _detect_broken_lazy_refresh_imports(
     if venv_python is None:
         return None
     probe_lines = "\n".join(
-        f"    ({mod!r}, {attr!r})," for mod, attr in _LAZY_REFRESH_IMPORT_PROBES)
+        f"    ({mod!r}, {attr!r})," for mod, attr in _LAZY_REFRESH_IMPORT_PROBES
+    )
     check_script = (
         "import os\n"
         "import sys\n"
@@ -851,15 +939,19 @@ def _detect_broken_lazy_refresh_imports(
         "                broken.append(mod)\n"
         "    except Exception:\n"
         "        broken.append(mod)\n"
-        "print('\\n'.join(broken))\n")
+        "print('\\n'.join(broken))\n"
+    )
     try:
         result = _venv_probe(venv_python, check_script, env=env)
     except Exception as exc:
         logger.debug("lazy refresh import probe failed: %s", exc)
         return None
     if result.returncode != 0:
-        logger.debug("lazy refresh import probe exited %s: %s",
-                     result.returncode, (result.stderr or "")[:200])
+        logger.debug(
+            "lazy refresh import probe exited %s: %s",
+            result.returncode,
+            (result.stderr or "")[:200],
+        )
         return None
     packages: list[str] = []
     for mod in _nonblank_lines(result.stdout):
@@ -870,22 +962,30 @@ def _detect_broken_lazy_refresh_imports(
 
 
 def _repair_broken_lazy_refresh_imports(
-    install_cmd_prefix: list[str], packages: list[str], *, env: dict[str, str] | None = None
+    install_cmd_prefix: list[str],
+    packages: list[str],
+    *,
+    env: dict[str, str] | None = None,
 ) -> bool:
     """Force-reinstall ``packages`` and re-probe imports. Never raises."""
     if not packages:
         return True
     specs = _lazy_refresh_repair_specs(packages)
     if not _run_repair_step(
-        _run_package_only_install, install_cmd_prefix + ["install", "--force-reinstall", *specs],
-        env=env, log_msg="lazy refresh venv repair failed: %s", fail_msg=None):
+        _run_package_only_install,
+        install_cmd_prefix + ["install", "--force-reinstall", *specs],
+        env=env,
+        log_msg="lazy refresh venv repair failed: %s",
+        fail_msg=None,
+    ):
         return False
     # Indeterminate re-probe is not confirmed success.
     return _detect_broken_lazy_refresh_imports(install_cmd_prefix, env=env) == []
 
 
 def _repair_venv_via_import_probes(
-    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None) -> str:
+    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None
+) -> str:
     """Probe imports and force-reinstall any broken lazy-refresh packages.
 
     Real ``import`` checks (not distribution metadata) catch a venv where METADATA remains
@@ -903,7 +1003,8 @@ def _repair_venv_via_import_probes(
         return "healthy"
     print(
         "  → Detected corrupted venv packages via import probes: "
-        f"{', '.join(broken)}; repairing...")
+        f"{', '.join(broken)}; repairing..."
+    )
     if _repair_broken_lazy_refresh_imports(install_cmd_prefix, broken, env=env):
         print("  ✓ Venv repair succeeded")
         return "repaired"
@@ -924,7 +1025,8 @@ def _is_uv_command(install_cmd_prefix: list[str]) -> bool:
         len(install_cmd_prefix) >= 3
         and first.endswith(("python", "python.exe"))
         and install_cmd_prefix[1] == "-m"
-        and install_cmd_prefix[2] in ("uv", "uvx"))
+        and install_cmd_prefix[2] in ("uv", "uvx")
+    )
 
 
 def _insert_python_pin(args: list[str]) -> list[str]:
@@ -942,6 +1044,7 @@ def _interpreter_scripts_dir() -> Path | None:
     See #76105.
     """
     from hermes_constants import venv_bin_dir
+
     exe = Path(sys.executable)
     # sys.executable lives IN the bin/Scripts dir; parent.parent is the env root.
     cand = venv_bin_dir(exe.parent.parent, windows=_is_windows())
@@ -951,7 +1054,10 @@ def _interpreter_scripts_dir() -> Path | None:
 
 
 def _install_python_dependencies_with_optional_fallback(
-    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None, group: str = "all"
+    install_cmd_prefix: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    group: str = "all",
 ) -> None:
     """Install base deps plus as many optional extras as the environment supports.
 
@@ -969,8 +1075,12 @@ def _install_python_dependencies_with_optional_fallback(
 
     # Only uv needs the explicit pin; pip resolves the target from sys.executable itself.
     pin_python = bool(
-        env and env.get("VIRTUAL_ENV") and not Path(env["VIRTUAL_ENV"]).is_dir()
-        and install_cmd_prefix and _is_uv_command(install_cmd_prefix))
+        env
+        and env.get("VIRTUAL_ENV")
+        and not Path(env["VIRTUAL_ENV"]).is_dir()
+        and install_cmd_prefix
+        and _is_uv_command(install_cmd_prefix)
+    )
     if pin_python:
         env = {**env}
         env.pop("VIRTUAL_ENV", None)
@@ -987,7 +1097,11 @@ def _install_python_dependencies_with_optional_fallback(
         # A shim that cannot be renamed aside proves a hard venv hold; running uv anyway is how installs
         # strand half-updated (#87331).
         _run_quarantined_install(
-            install_cmd_prefix + args, env=env, scripts_dir=scripts_dir, strict_quarantine=True)
+            install_cmd_prefix + args,
+            env=env,
+            scripts_dir=scripts_dir,
+            strict_quarantine=True,
+        )
 
     try:
         _install(["install", "-e", f".[{group}]"])
@@ -1008,9 +1122,13 @@ def _install_python_dependencies_with_optional_fallback(
         except subprocess.CalledProcessError:
             failed_extras.append(extra)
     if installed_extras:
-        print(f"  ✓ Reinstalled optional extras individually: {', '.join(installed_extras)}")
+        print(
+            f"  ✓ Reinstalled optional extras individually: {', '.join(installed_extras)}"
+        )
     if failed_extras:
-        print(f"  ⚠ Skipped optional extras that still failed: {', '.join(failed_extras)}")
+        print(
+            f"  ⚠ Skipped optional extras that still failed: {', '.join(failed_extras)}"
+        )
         _warn_configured_features_missing_deps(install_cmd_prefix, env=env)
     # uv's incremental resolver has left newly added base deps silently missing on a half-stale
     # venv, surfacing hours later as a downstream ModuleNotFoundError. Verify here instead.
@@ -1039,7 +1157,8 @@ _CONFIGURED_FEATURES_SCRIPT = (
 
 
 def _configured_features_missing_deps(
-    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None
+) -> list[tuple[str, str]]:
     """``(feature, hint)`` for every configured platform / MCP whose optional deps are not importable
     in the TARGET venv. A running gateway masks the gap until its next restart (#10651), so the
     update has to say which configured feature will fail to load. Probed in a fresh interpreter:
@@ -1060,12 +1179,16 @@ def _configured_features_missing_deps(
     return missing
 
 
-def _warn_configured_features_missing_deps(install_cmd_prefix: list[str], *, env: dict[str, str] | None = None) -> None:
+def _warn_configured_features_missing_deps(
+    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None
+) -> None:
     missing = _configured_features_missing_deps(install_cmd_prefix, env=env)
     if not missing:
         return
     prefix = " ".join(shlex.quote(part) for part in install_cmd_prefix)
-    print("  ⚠ Configured features whose dependencies are still missing — the gateway will fail to load them on restart:")
+    print(
+        "  ⚠ Configured features whose dependencies are still missing — the gateway will fail to load them on restart:"
+    )
     for feature, hint in missing:
         print(f"    - {feature}: {hint}")
     print(f"    Retry with: {prefix} install -e '.[all]'")
@@ -1073,13 +1196,16 @@ def _warn_configured_features_missing_deps(install_cmd_prefix: list[str], *, env
 
 def _load_console_script_names() -> list[str]:
     """Return ``[project.scripts]`` entry-point names from pyproject.toml."""
-    project = _pyproject_project("console script verification: failed to read pyproject.toml: %s")
+    project = _pyproject_project(
+        "console script verification: failed to read pyproject.toml: %s"
+    )
     scripts = (project or {}).get("scripts", {}) or {}
     return [str(name) for name in scripts if name]
 
 
 def _verify_console_scripts_installed(
-    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None) -> None:
+    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None
+) -> None:
     """Ensure every declared console_script shim exists on disk after install.
 
     On Windows ``uv pip install -e .`` can register ``hermes.exe`` in the wheel RECORD while the
@@ -1104,19 +1230,26 @@ def _verify_console_scripts_installed(
         return
     print(
         f"  ⚠ Verification: {len(missing)} console script(s) missing on disk: "
-        f"{', '.join(missing)}")
+        f"{', '.join(missing)}"
+    )
     print("  → Reinstalling entry points with --reinstall...")
     if not _run_repair_step(
-        _run_quarantined_install, install_cmd_prefix + ["install", "--reinstall", "-e", "."],
-        env=env, scripts_dir=scripts_dir,
+        _run_quarantined_install,
+        install_cmd_prefix + ["install", "--reinstall", "-e", "."],
+        env=env,
+        scripts_dir=scripts_dir,
         log_msg="console script verification: repair install failed: %s",
         fail_msg=(
             "  ⚠ Entry point repair failed; try `hermes update --force` after "
-            "closing other hermes processes.")):
+            "closing other hermes processes."
+        ),
+    ):
         return
     _report_still_missing(
-        _missing(), "Workaround: python -m hermes_cli.main <command>",
-        ok="  ✓ All console entry points restored")
+        _missing(),
+        "Workaround: python -m hermes_cli.main <command>",
+        ok="  ✓ All console entry points restored",
+    )
 
 
 def _applicable_dependency_names(raw_deps: list[str]) -> list[str]:
@@ -1138,11 +1271,15 @@ _MISSING_DEPS_SCRIPT = (
     "for name in sys.argv[1:]:\n"
     "    try: md.version(name)\n"
     "    except md.PackageNotFoundError: missing.append(name)\n"
-    "print('\\n'.join(missing))\n")
+    "print('\\n'.join(missing))\n"
+)
 
 
 def _verify_core_dependencies_installed(
-    install_cmd_prefix: list[str], *, env: dict[str, str] | None = None, group: str = "all"
+    install_cmd_prefix: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    group: str = "all",
 ) -> None:
     """Check that every base dep from pyproject.toml is installed in the target venv; if not, retry.
 
@@ -1167,7 +1304,9 @@ def _verify_core_dependencies_installed(
 
     def _missing_deps() -> list[str]:
         try:
-            result = _venv_probe(venv_python, _MISSING_DEPS_SCRIPT, *applicable, env=env)
+            result = _venv_probe(
+                venv_python, _MISSING_DEPS_SCRIPT, *applicable, env=env
+            )
         except Exception as e:
             logger.debug("dep verification: subprocess failed: %s", e)
             return []
@@ -1178,16 +1317,20 @@ def _verify_core_dependencies_installed(
         return
     print(
         f"  ⚠ Verification: {len(missing)} declared dep(s) missing after install: "
-        f"{', '.join(missing[:8])}{'...' if len(missing) > 8 else ''}")
+        f"{', '.join(missing[:8])}{'...' if len(missing) > 8 else ''}"
+    )
     print("  → Reinstalling base group with --reinstall to repair...")
     # Base group only, not ``[{group}]``: the missing dep is a *base* dep and the all-extras
     # install costs minutes. Quarantine first: ``--reinstall -e .`` rewrites the shims.
     scripts_dir = _venv_scripts_dir() if _is_windows() else None
     if not _run_repair_step(
-        _run_quarantined_install, install_cmd_prefix + ["install", "--reinstall", "-e", "."],
-        env=env, scripts_dir=scripts_dir,
+        _run_quarantined_install,
+        install_cmd_prefix + ["install", "--reinstall", "-e", "."],
+        env=env,
+        scripts_dir=scripts_dir,
         log_msg="dep verification: repair install failed: %s",
-        fail_msg="  ⚠ Repair install failed; check `hermes update` output above."):
+        fail_msg="  ⚠ Repair install failed; check `hermes update` output above.",
+    ):
         return
     still_missing = _missing_deps()
     if not still_missing:
@@ -1199,24 +1342,31 @@ def _verify_core_dependencies_installed(
     specs = [name_to_spec.get(n, n) for n in still_missing]
     print(f"  → Force-installing remaining missing dep(s): {', '.join(specs)}")
     if not _run_repair_step(
-        _run_install_with_heartbeat, install_cmd_prefix + ["install", "--reinstall", *specs],
+        _run_install_with_heartbeat,
+        install_cmd_prefix + ["install", "--reinstall", *specs],
         env=env,
         log_msg="dep verification: per-package repair failed: %s",
         fail_msg=(
             f"  ⚠ Could not install: {', '.join(still_missing)}. "
-            "Run `hermes update --force` after closing other hermes processes.")):
+            "Run `hermes update --force` after closing other hermes processes."
+        ),
+    ):
         return
     _report_still_missing(
-        _missing_deps(), "Run `hermes update --force` after closing other hermes processes.",
-        ok="  ✓ All declared core dependencies now installed")
+        _missing_deps(),
+        "Run `hermes update --force` after closing other hermes processes.",
+        ok="  ✓ All declared core dependencies now installed",
+    )
 
 
 def _resolve_install_target_python(
-    install_cmd_prefix: list[str], env: dict[str, str] | None) -> Path | None:
+    install_cmd_prefix: list[str], env: dict[str, str] | None
+) -> Path | None:
     """Python interpreter the install targeted: ``VIRTUAL_ENV`` from ``env`` for the
     ``[uv, pip]`` shape, else ``install_cmd_prefix[0]`` for ``[sys.executable, -m, pip]``."""
     if env and "VIRTUAL_ENV" in env:
         from hermes_constants import venv_python_path
+
         candidate = venv_python_path(Path(env["VIRTUAL_ENV"]), windows=_is_windows())
         if candidate.exists():
             return candidate
@@ -1229,6 +1379,7 @@ def _resolve_install_target_python(
 
 def _is_termux_env(env: dict[str, str] | None = None) -> bool:
     from hermes_cli.main import _is_termux_startup_environment
+
     return _is_termux_startup_environment(env)
 
 
@@ -1256,6 +1407,7 @@ def _resolve_node_runtime_npm() -> str | None:
     On WSL/Linux ``shutil.which("npm")`` may resolve a Windows npm exposed through PATH interop. See #30271.
     """
     from hermes_constants import find_node_executable
+
     npm = find_node_executable("npm")
     if _is_windows():
         return npm

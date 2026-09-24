@@ -39,7 +39,9 @@ def _code_identity(refresh: bool = False) -> dict[str, Any]:
     return {}
 
 
-def _str_records(entries: Any, keys: tuple[str, ...], *, pid: bool = False) -> list[dict[str, Any]]:
+def _str_records(
+    entries: Any, keys: tuple[str, ...], *, pid: bool = False
+) -> list[dict[str, Any]]:
     """Dict entries reduced to stringified ``keys`` (plus an int ``pid`` first when requested)."""
     records = []
     for entry in entries:
@@ -56,29 +58,53 @@ class UpdateReceipt:
 
     def __init__(self) -> None:
         self.data: dict[str, Any] = {
-            "schema": 1, "started_at": _utc_now_iso(), "finished_at": None,
-            "argv": list(sys.argv), "pid": os.getpid(),
+            "schema": 1,
+            "started_at": _utc_now_iso(),
+            "finished_at": None,
+            "argv": list(sys.argv),
+            "pid": os.getpid(),
             "outcome": "running",  # running | success | partial | failed
-            "pre_update": _code_identity(), "post_update": {},
-            "steps": [], "skips": [], "gateway_restart": {}, "fleet": [],
+            "pre_update": _code_identity(),
+            "post_update": {},
+            "steps": [],
+            "skips": [],
+            "gateway_restart": {},
+            "fleet": [],
         }
 
     def step(self, name: str, ok: bool, detail: str = "") -> None:
-        self.data["steps"].append({"name": name, "ok": bool(ok), "detail": detail, "at": _utc_now_iso()})
+        self.data["steps"].append({
+            "name": name,
+            "ok": bool(ok),
+            "detail": detail,
+            "at": _utc_now_iso(),
+        })
 
     def skip(self, name: str, reason: str) -> None:
-        self.data["skips"].append({"name": name, "reason": reason, "at": _utc_now_iso()})
+        self.data["skips"].append({
+            "name": name,
+            "reason": reason,
+            "at": _utc_now_iso(),
+        })
 
     def gateway_restart_result(
-        self, *, restarted_services: list | None = None, relaunched_profiles: list | None = None,
-        externally_supervised_profiles: list | None = None, killed_pids: list | None = None,
-        failed_units: list | None = None, incomplete: bool = False, phase_error: str = "",
+        self,
+        *,
+        restarted_services: list | None = None,
+        relaunched_profiles: list | None = None,
+        externally_supervised_profiles: list | None = None,
+        killed_pids: list | None = None,
+        failed_units: list | None = None,
+        incomplete: bool = False,
+        phase_error: str = "",
         fresh_recovery: dict[str, Any] | None = None,
     ) -> None:
         result: dict[str, Any] = {
             "restarted_services": list(restarted_services or []),
             "relaunched_profiles": list(relaunched_profiles or []),
-            "externally_supervised_profiles": list(externally_supervised_profiles or []),
+            "externally_supervised_profiles": list(
+                externally_supervised_profiles or []
+            ),
             "killed_pids": [int(p) for p in (killed_pids or [])],
             "failed_units": [str(u) for u in (failed_units or [])],
             "incomplete": bool(incomplete),
@@ -94,7 +120,8 @@ class UpdateReceipt:
                 for key in ("requested", "verified", "relaunch_attempted", "failed")
             }
             persisted["skipped"] = _str_records(
-                fresh_recovery.get("skipped", []), ("profile", "kind", "supervisor", "reason")
+                fresh_recovery.get("skipped", []),
+                ("profile", "kind", "supervisor", "reason"),
             )
             # ``hermes serve`` hosts tui_gateway and is not a gateway profile, so neither the
             # per-profile buckets above nor the fleet-version matrix can describe it. Persist its
@@ -102,10 +129,13 @@ class UpdateReceipt:
             # receipt keeps claiming a clean recovery the operator's box contradicts.
             serve_units = fresh_recovery.get("serve_units") or {}
             persisted["serve_units"] = {
-                key: [str(unit) for unit in (serve_units.get(key) or [])] for key in ("verified", "failed")
+                key: [str(unit) for unit in (serve_units.get(key) or [])]
+                for key in ("verified", "failed")
             }
             persisted["stale_runtimes"] = _str_records(
-                fresh_recovery.get("stale_runtimes", []), ("kind", "profile", "supervisor"), pid=True
+                fresh_recovery.get("stale_runtimes", []),
+                ("kind", "profile", "supervisor"),
+                pid=True,
             )
             result["fresh_recovery"] = persisted
         self.data["gateway_restart"] = result
@@ -180,7 +210,9 @@ def record_gateway_restart(**kwargs: Any) -> None:
     _record("gateway_restart_result", "gateway restart result", **kwargs)
 
 
-def finalize_update_receipt(outcome: str, fleet: list | None = None, stop_reason: str = "") -> Optional[Path]:
+def finalize_update_receipt(
+    outcome: str, fleet: list | None = None, stop_reason: str = ""
+) -> Optional[Path]:
     """Finalize + persist the receipt (``success``/``partial``/``failed``/``refused``); path or None.
 
     Exactly-once by construction: the module singleton is popped first, so a second call (e.g. the
@@ -198,6 +230,7 @@ def finalize_update_receipt(outcome: str, fleet: list | None = None, stop_reason
         if fleet is not None:
             receipt.data["fleet"] = fleet
         from hermes_cli.update_serve_obligations import retain_receipt_manual_serves
+
         pending = retain_receipt_manual_serves(read_latest_receipt() or {})
         if pending:
             receipt.data["pending_manual_serves"] = pending
@@ -218,7 +251,9 @@ def finalize_update_receipt(outcome: str, fleet: list | None = None, stop_reason
         return None
 
 
-def finalize_pending_update_receipt(exit_code: Optional[int] = None, stop_reason: str = "") -> Optional[Path]:
+def finalize_pending_update_receipt(
+    exit_code: Optional[int] = None, stop_reason: str = ""
+) -> Optional[Path]:
     """Command-boundary safety net: persist a still-open receipt, if any. Never raises.
 
     ``hermes update`` has many early ``sys.exit`` paths (preflight refusals, venv-holder refusal,
@@ -231,7 +266,13 @@ def finalize_pending_update_receipt(exit_code: Optional[int] = None, stop_reason
     """
     if _current is None:
         return None
-    outcome = "success" if exit_code in (0, None) else "refused" if exit_code == 2 else "failed"
+    outcome = (
+        "success"
+        if exit_code in (0, None)
+        else "refused"
+        if exit_code == 2
+        else "failed"
+    )
     if exit_code is not None:
         with suppress(Exception):
             _current.data["exit_code"] = int(exit_code)
@@ -241,7 +282,9 @@ def finalize_pending_update_receipt(exit_code: Optional[int] = None, stop_reason
 def _prune_old_receipts(directory: Path) -> None:
     with suppress(Exception):
         receipts = (p for p in directory.glob("update_*.json") if p.is_file())
-        for stale in sorted(receipts, key=lambda p: p.stat().st_mtime, reverse=True)[_RECEIPT_KEEP:]:
+        for stale in sorted(receipts, key=lambda p: p.stat().st_mtime, reverse=True)[
+            _RECEIPT_KEEP:
+        ]:
             with suppress(OSError):
                 stale.unlink()
 
@@ -276,7 +319,9 @@ def settle_latest_receipt_fleet(fleet: list[dict[str, Any]], *, discharges) -> b
         path.write_text(json.dumps(receipt, indent=2, default=str), encoding="utf-8")
         return True
     except Exception as exc:
-        logger.debug("Could not settle latest update receipt from the live fleet: %s", exc)
+        logger.debug(
+            "Could not settle latest update receipt from the live fleet: %s", exc
+        )
         return False
 
 
@@ -292,7 +337,11 @@ def read_latest_receipt() -> Optional[dict[str, Any]]:
 
 def _profile_homes() -> list[tuple[str, Path]]:
     """``(profile, home)`` for the default home plus every valid named profile dir, sorted."""
-    from hermes_cli.profiles import _get_default_hermes_home, _get_profiles_root, _PROFILE_ID_RE
+    from hermes_cli.profiles import (
+        _get_default_hermes_home,
+        _get_profiles_root,
+        _PROFILE_ID_RE,
+    )
 
     homes: list[tuple[str, Path]] = []
     default_home = _get_default_hermes_home()
@@ -303,7 +352,9 @@ def _profile_homes() -> list[tuple[str, Path]]:
         homes.extend(
             (entry.name, entry)
             for entry in sorted(root.iterdir())
-            if entry.is_dir() and entry.name != "default" and _PROFILE_ID_RE.match(entry.name)
+            if entry.is_dir()
+            and entry.name != "default"
+            and _PROFILE_ID_RE.match(entry.name)
         )
     return homes
 
@@ -396,28 +447,44 @@ def row_is_external(row: Any) -> bool:
 
 
 def _fleet_row(
-    profile: str, pid: int, code_sha: Any, code_version: Any, expected_sha: Any,
-    state: str = "unknown", code_root: Optional[Path] = None,
-    expected_root: Optional[Path] = None, served_profiles: Any = None,
+    profile: str,
+    pid: int,
+    code_sha: Any,
+    code_version: Any,
+    expected_sha: Any,
+    state: str = "unknown",
+    code_root: Optional[Path] = None,
+    expected_root: Optional[Path] = None,
+    served_profiles: Any = None,
     self_restart_pending: Optional[set] = None,
 ) -> dict[str, Any]:
-    if state == "unknown" and code_root and expected_root and code_root != expected_root:
+    if (
+        state == "unknown"
+        and code_root
+        and expected_root
+        and code_root != expected_root
+    ):
         state = EXTERNAL_STATE
     if state == "unknown" and code_sha and expected_sha:
         state = "current" if str(code_sha) == str(expected_sha) else "stale"
     if state == "stale" and self_restart_pending and pid in self_restart_pending:
         state = RESTART_PENDING_STATE
     row = {
-        "profile": profile, "pid": pid, "code_sha": str(code_sha) if code_sha else None,
-        "code_version": code_version, "state": state,
+        "profile": profile,
+        "pid": pid,
+        "code_sha": str(code_sha) if code_sha else None,
+        "code_version": code_version,
+        "state": state,
         "code_root": str(code_root) if code_root else None,
     }
     # A live, identity-verified multiplexer represents every profile in this
     # list. Keep the field only when its shape is usable: callers use it to
     # discharge per-profile restart obligations, so corrupt status must not
     # widen coverage.
-    if isinstance(served_profiles, list) and served_profiles and all(
-        isinstance(name, str) and name for name in served_profiles
+    if (
+        isinstance(served_profiles, list)
+        and served_profiles
+        and all(isinstance(name, str) and name for name in served_profiles)
     ):
         row["served_profiles"] = list(dict.fromkeys(served_profiles))
     return row
@@ -428,7 +495,9 @@ _NOT_EXPECTED_STATES = {"stopped", "startup_failed"}
 
 
 def collect_fleet_versions(
-    *, pre_restart_pids: Optional[list[int]] = None, self_restart_pending: Optional[set] = None,
+    *,
+    pre_restart_pids: Optional[list[int]] = None,
+    self_restart_pending: Optional[set] = None,
 ) -> list[dict[str, Any]]:
     """Snapshot every profile's gateway code identity vs. the current tree.
 
@@ -470,9 +539,14 @@ def collect_fleet_versions(
             if sock is not None:
                 pid, identity = sock
                 row = _fleet_row(
-                    profile, pid, identity.get("code_sha"), identity.get("code_version"), expected_sha,
+                    profile,
+                    pid,
+                    identity.get("code_sha"),
+                    identity.get("code_version"),
+                    expected_sha,
                     served_profiles=identity.get("served_profiles"),
-                    code_root=_gateway_code_root(pid, home), expected_root=expected_root,
+                    code_root=_gateway_code_root(pid, home),
+                    expected_root=expected_root,
                     self_restart_pending=_pending,
                 )
                 results.append({**row, "source": "socket"})
@@ -490,9 +564,14 @@ def collect_fleet_versions(
             if live_gateway_pid_for_home(home) == pid:
                 results.append(
                     _fleet_row(
-                        profile, pid, record.get("code_sha"), record.get("code_version"), expected_sha,
+                        profile,
+                        pid,
+                        record.get("code_sha"),
+                        record.get("code_version"),
+                        expected_sha,
                         served_profiles=record.get("served_profiles"),
-                        code_root=_gateway_code_root(pid, home), expected_root=expected_root,
+                        code_root=_gateway_code_root(pid, home),
+                        expected_root=expected_root,
                         self_restart_pending=_pending,
                     )
                 )
@@ -513,8 +592,22 @@ def collect_fleet_versions(
             # could still mislabel B as down — inherent to the snapshot's data model.
             # See #93258.
             gw_state = record.get("gateway_state")
-            if pid in _pre_restart and isinstance(gw_state, str) and gw_state and gw_state not in _NOT_EXPECTED_STATES:
-                results.append(_fleet_row(profile, pid, None, record.get("code_version"), None, state="down"))
+            if (
+                pid in _pre_restart
+                and isinstance(gw_state, str)
+                and gw_state
+                and gw_state not in _NOT_EXPECTED_STATES
+            ):
+                results.append(
+                    _fleet_row(
+                        profile,
+                        pid,
+                        None,
+                        record.get("code_version"),
+                        None,
+                        state="down",
+                    )
+                )
     except Exception as exc:
         logger.debug("Fleet version probe failed: %s", exc)
     return results
@@ -562,10 +655,18 @@ def print_fleet_version_matrix(fleet: list[dict[str, Any]]) -> bool:
         states.add(entry.get("state"))
         if row_is_external(entry) and entry.get("code_root"):
             external_roots.append(f"{entry.get('profile')}: {entry.get('code_root')}")
-        fallback = _FLEET_ROW_IDENTITY_PENDING if entry.get("identity_pending") else _FLEET_ROW_UNKNOWN
-        print(_FLEET_ROW_LINES.get(entry.get("state"), fallback).format(
-            profile=entry.get("profile"), pid=entry.get("pid"), short=sha[:8] if isinstance(sha, str) and sha else "?",
-        ))
+        fallback = (
+            _FLEET_ROW_IDENTITY_PENDING
+            if entry.get("identity_pending")
+            else _FLEET_ROW_UNKNOWN
+        )
+        print(
+            _FLEET_ROW_LINES.get(entry.get("state"), fallback).format(
+                profile=entry.get("profile"),
+                pid=entry.get("pid"),
+                short=sha[:8] if isinstance(sha, str) and sha else "?",
+            )
+        )
     if external_roots:
         print()
         print("  ℹ These profiles run their own checkout and are updated separately:")
@@ -573,7 +674,9 @@ def print_fleet_version_matrix(fleet: list[dict[str, Any]]) -> bool:
             print(f"      {line}")
     if RESTART_PENDING_STATE in states:
         print()
-        print("  ℹ A restart-pending gateway picks up the new code as soon as this update exits;")
+        print(
+            "  ℹ A restart-pending gateway picks up the new code as soon as this update exits;"
+        )
         print("    verify afterwards with `hermes gateway status`.")
     stale_or_down = sum(1 for entry in fleet if entry.get("state") in ("stale", "down"))
     if stale_or_down:
@@ -587,7 +690,10 @@ def print_fleet_version_matrix(fleet: list[dict[str, Any]]) -> bool:
         # supersede it explicitly — otherwise the output says success while the exit code is 1.
         print()
         print(
-            f"✗ Update not complete: {stale_or_down} gateway(s) still running the old code (or stopped).")
-        print("  Run `hermes gateway restart` (or `hermes -p <profile> gateway restart` for a named")
+            f"✗ Update not complete: {stale_or_down} gateway(s) still running the old code (or stopped)."
+        )
+        print(
+            "  Run `hermes gateway restart` (or `hermes -p <profile> gateway restart` for a named"
+        )
         print("  profile), then `hermes gateway status` to confirm.")
     return stale_or_down > 0

@@ -36,11 +36,19 @@ _FRESH_RESTART_SUPERVISORS = frozenset({"systemd", "launchd", "service", "s6"})
 _FLEET_PROBE_SETTLE_TIMEOUT_SECONDS = 120.0
 
 _SYSTEMD_SCOPES = (("user", ["systemctl", "--user"]), ("system", ["systemctl"]))
-_LIST_GATEWAY_UNITS = ["list-units", "hermes-gateway*", "hermes-serve*", "--plain", "--no-legend", "--no-pager"]
+_LIST_GATEWAY_UNITS = [
+    "list-units",
+    "hermes-gateway*",
+    "hermes-serve*",
+    "--plain",
+    "--no-legend",
+    "--no-pager",
+]
 
 
 def _write_gateway_update_exit_code(ok: bool) -> None:
     from hermes_cli.update_cmd import get_hermes_home
+
     path = get_hermes_home() / ".update_exit_code"
     with suppress(OSError):
         path.write_text("0" if ok else "1", encoding="utf-8")
@@ -54,6 +62,7 @@ def _fleet_restart_pending_marker_path() -> Path:
     is still read and cleared here so an in-flight update is discharged after the upgrade.
     """
     from hermes_cli.update_cmd import get_hermes_home
+
     return get_hermes_home() / _FLEET_RESTART_PENDING_NAME
 
 
@@ -71,7 +80,9 @@ def _write_legacy_fleet_restart_pending_marker(
         if expected_sha:
             lines.append(f"expected_sha={expected_sha}")
         if runtimes is not None:
-            lines.append("inventory=" + json.dumps({"version": 1, "runtimes": runtimes}))
+            lines.append(
+                "inventory=" + json.dumps({"version": 1, "runtimes": runtimes})
+            )
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return True
     except OSError as exc:
@@ -79,7 +90,9 @@ def _write_legacy_fleet_restart_pending_marker(
         return False
 
 
-def _write_fleet_restart_pending_marker(*, expected_sha: str = "", runtimes: list[dict] | None = None) -> None:
+def _write_fleet_restart_pending_marker(
+    *, expected_sha: str = "", runtimes: list[dict] | None = None
+) -> None:
     """Arm the HOST pull→restart obligation. Never raises.
 
     An unwritable host state dir (``HERMES_GATEWAY_LOCK_DIR`` on a read-only mount, a container
@@ -94,21 +107,34 @@ def _write_fleet_restart_pending_marker(*, expected_sha: str = "", runtimes: lis
         # a no-gateway host would then fail every later ``hermes update`` (#115311).
         return
     from hermes_cli.update_cmd import _m
-    from hermes_cli.update_host_obligation import host_obligation_path, write_host_obligation
+    from hermes_cli.update_host_obligation import (
+        host_obligation_path,
+        write_host_obligation,
+    )
+
     if _m()._pytest_owns_live_checkout(_fleet_restart_pending_marker_path().parent):
-        logger.debug("Skipping fleet-restart-pending obligation under pytest (live checkout)")
+        logger.debug(
+            "Skipping fleet-restart-pending obligation under pytest (live checkout)"
+        )
         return
     if write_host_obligation(
-            expected_sha=expected_sha, runtimes=runtimes, profile=_current_profile_name()):
+        expected_sha=expected_sha, runtimes=runtimes, profile=_current_profile_name()
+    ):
         return
-    if _write_legacy_fleet_restart_pending_marker(expected_sha=expected_sha, runtimes=runtimes):
+    if _write_legacy_fleet_restart_pending_marker(
+        expected_sha=expected_sha, runtimes=runtimes
+    ):
         logger.warning(
             "Host update-restart obligation (%s) is unwritable; armed the per-home marker %s instead.",
-            host_obligation_path(), _fleet_restart_pending_marker_path())
+            host_obligation_path(),
+            _fleet_restart_pending_marker_path(),
+        )
         return
     logger.error(
         "Could not arm the update-restart obligation in %s or %s; an interrupted update will not warn.",
-        host_obligation_path(), _fleet_restart_pending_marker_path())
+        host_obligation_path(),
+        _fleet_restart_pending_marker_path(),
+    )
     print(
         "  ⚠ Could not record the pending gateway-restart obligation (state dir not writable) — "
         "restart gateways with `hermes gateway restart` if this update is interrupted.",
@@ -120,6 +146,7 @@ def _current_profile_name() -> str:
     """Profile whose CLI armed the obligation (diagnostics only — the record is host-scoped)."""
     try:
         from hermes_cli.profiles import get_active_profile_name
+
         return get_active_profile_name() or "default"
     except Exception:
         return ""
@@ -129,13 +156,17 @@ def _clear_fleet_restart_pending_marker() -> None:
     """Discharge the obligation for the whole host (legacy per-home marker included). Never raises."""
     from hermes_cli.update_cmd import _m
     from hermes_cli.update_host_obligation import clear_host_obligation
+
     clear_host_obligation()
-    _m()._clear_marker_file(_fleet_restart_pending_marker_path(), label="fleet-restart-pending")
+    _m()._clear_marker_file(
+        _fleet_restart_pending_marker_path(), label="fleet-restart-pending"
+    )
 
 
 def _fleet_restart_obligation_armed() -> bool:
     """True when this HOST owes a fleet restart — from any profile's CLI."""
     from hermes_cli.update_host_obligation import host_obligation_present
+
     if host_obligation_present():
         return True
     with suppress(OSError):
@@ -148,7 +179,11 @@ def _obligation_fields() -> dict[str, str] | None:
 
     ``None`` means nothing armed OR a malformed record; both must leave the obligation standing.
     """
-    from hermes_cli.update_host_obligation import host_obligation_present, obligation_fields
+    from hermes_cli.update_host_obligation import (
+        host_obligation_present,
+        obligation_fields,
+    )
+
     fields = obligation_fields()
     if fields is not None:
         return fields
@@ -172,8 +207,10 @@ def _obligation_fields() -> dict[str, str] | None:
 def _current_checkout_sha() -> str | None:
     """Current on-disk checkout HEAD, or None if it cannot be resolved."""
     from hermes_cli.update_cmd import _capture_head_sha, _m
+
     try:
         from hermes_cli.build_info import get_code_identity
+
         sha = (get_code_identity(refresh=True) or {}).get("sha")
         return str(sha) if sha else None
     except Exception:
@@ -201,7 +238,9 @@ def _receipt_looks_unfinished(receipt: dict) -> bool:
     return bool(receipt.get("stop_reason")) and not succeeded
 
 
-def _receipt_reports_stale_runtime(receipt: dict, expected_sha: str | None = None) -> bool:
+def _receipt_reports_stale_runtime(
+    receipt: dict, expected_sha: str | None = None
+) -> bool:
     """True when ``update_receipts/latest.json`` records a runtime SHA skew.
 
     Prefer the post-restart ``fleet`` matrix. ``plan.runtimes[].code_sha`` is captured
@@ -211,6 +250,7 @@ def _receipt_reports_stale_runtime(receipt: dict, expected_sha: str | None = Non
     See #95294.
     """
     from hermes_cli.update_cmd import _current_checkout_sha
+
     if not isinstance(receipt, dict):
         return False
     expected_sha = expected_sha or _current_checkout_sha()
@@ -242,7 +282,14 @@ def _receipt_reports_stale_runtime(receipt: dict, expected_sha: str | None = Non
     )
 
 
-_SUPERVISED_SERVE_BACKENDS = frozenset({"manual-serve", "desktop", "systemd", "launchd", "windows-service", "service"})
+_SUPERVISED_SERVE_BACKENDS = frozenset({
+    "manual-serve",
+    "desktop",
+    "systemd",
+    "launchd",
+    "windows-service",
+    "service",
+})
 # Backends whose supervisor restarts the process without any updater bookkeeping. ``manual-serve``
 # is excluded: it owes a durable handoff (``defer_manual_serve``) before it stops counting.
 # ``systemd``/``windows-service``/``service`` mirror ``_SUPERVISED_SERVE_BACKENDS`` for parity only —
@@ -251,14 +298,20 @@ _SUPERVISED_SERVE_BACKENDS = frozenset({"manual-serve", "desktop", "systemd", "l
 _SUPERVISOR_OWNED_SERVE_BACKENDS = _SUPERVISED_SERVE_BACKENDS - {"manual-serve"}
 
 
-def _receipt_owed_gateways(receipt: dict, pending_manual: list[dict]) -> set[tuple[str, str]] | None:
+def _receipt_owed_gateways(
+    receipt: dict, pending_manual: list[dict]
+) -> set[tuple[str, str]] | None:
     """Pure coverage classification after manual retention of this receipt snapshot.
 
     Empty means this receipt owes no gateways, not that an independent marker owes none. Unknown identities, unclassified serve backends and failed manual transfers make coverage unverified.
     """
     plan = receipt.get("plan") or {}
-    entries: list[tuple[object, str | None]] = [(entry, None) for entry in plan.get("runtimes") or []]
-    entries.extend((entry, None) for entry in receipt.get("pending_manual_serves") or [])
+    entries: list[tuple[object, str | None]] = [
+        (entry, None) for entry in plan.get("runtimes") or []
+    ]
+    entries.extend(
+        (entry, None) for entry in receipt.get("pending_manual_serves") or []
+    )
     entries.extend((entry, "gateway") for entry in receipt.get("fleet") or [])
     owed: set[tuple[str, str]] = set()
     unverified = False
@@ -274,7 +327,11 @@ def _receipt_owed_gateways(receipt: dict, pending_manual: list[dict]) -> set[tup
         # obligation mechanism's — a host running a dashboard carries such a row in every receipt,
         # and a blanket veto made the gateway warning permanently undischargeable there (#115090).
         # Only an unclassified backend or a failed manual transfer still makes coverage unverified.
-        if kind in ("serve", "dashboard") and entry.get("supervisor") in _SUPERVISED_SERVE_BACKENDS and entry not in pending_manual:
+        if (
+            kind in ("serve", "dashboard")
+            and entry.get("supervisor") in _SUPERVISED_SERVE_BACKENDS
+            and entry not in pending_manual
+        ):
             continue
         if kind != "gateway" or not profile or profile == "unknown":
             unverified = True
@@ -295,11 +352,19 @@ def _fleet_covered_gateways(fleet: list) -> set[tuple[str, str]] | None:
         if not profile or profile == "unknown":
             return None  # unidentified runtime: the matrix cannot vouch for it
         covered.add(("gateway", profile))
-        covered.update(("gateway", served) for served in row.get("served_profiles") or [])
+        covered.update(
+            ("gateway", served) for served in row.get("served_profiles") or []
+        )
     return covered
 
 
-def _live_fleet_covers_receipt(expected_sha: str | None, receipt: dict, owed: set[tuple[str, str]] | None, *, accept_states: tuple = ("current",)) -> bool:
+def _live_fleet_covers_receipt(
+    expected_sha: str | None,
+    receipt: dict,
+    owed: set[tuple[str, str]] | None,
+    *,
+    accept_states: tuple = ("current",),
+) -> bool:
     """Require a successor at the expected SHA for every owed gateway identity."""
     if not expected_sha:
         return False
@@ -314,7 +379,8 @@ def _live_fleet_covers_receipt(expected_sha: str | None, receipt: dict, owed: se
         # State labels are checkout-relative; completed restarts may accept stale rows at the pulled SHA.
         if not fleet or any(
             row.get("state") not in accept_states or row.get("code_sha") != expected_sha
-            for row in fleet if not row_is_external(row)
+            for row in fleet
+            if not row_is_external(row)
         ):
             return False
         covered = _fleet_covered_gateways(fleet)
@@ -350,7 +416,10 @@ def _marker_only_restart_obsolete() -> bool:
     phase never touched it — this marker only stops re-warning about it on every later startup.
     """
     from hermes_cli.update_cmd_fleet_checkout import checkout_contains
-    from hermes_cli.update_cmd_fleet_gatewayless import host_owes_no_gateway_restart, runtime_outside_gateway_evidence
+    from hermes_cli.update_cmd_fleet_gatewayless import (
+        host_owes_no_gateway_restart,
+        runtime_outside_gateway_evidence,
+    )
 
     try:
         fields = _obligation_fields()
@@ -374,7 +443,11 @@ def _marker_only_restart_obsolete() -> bool:
                 if runtime.get("kind") != "gateway":
                     return False
                 profile = runtime.get("profile")
-                if not isinstance(profile, str) or not profile.strip() or profile == "unknown":
+                if (
+                    not isinstance(profile, str)
+                    or not profile.strip()
+                    or profile == "unknown"
+                ):
                     return False
                 owed.add(("gateway", profile))
     except (OSError, UnicodeError, ValueError):
@@ -383,12 +456,18 @@ def _marker_only_restart_obsolete() -> bool:
         # A pull that recorded no gateway runtime owes no restart; clearing avoids the
         # stuck "Fleet restart incomplete" loop on Desktop-hosted (no-service) installs.
         _clear_fleet_restart_pending_marker()
-        logger.debug("Fleet-restart-pending marker discharged: no gateway obligation recorded")
+        logger.debug(
+            "Fleet-restart-pending marker discharged: no gateway obligation recorded"
+        )
         return True
     if not expected_sha:
         return False
     checkout_sha = _current_checkout_sha()
-    if owed is not None and checkout_sha != expected_sha and not checkout_contains(expected_sha):
+    if (
+        owed is not None
+        and checkout_sha != expected_sha
+        and not checkout_contains(expected_sha)
+    ):
         return False  # a newer pull moved HEAD; it owns a fresh obligation
     # HEAD may sit past ``expected_sha`` by a carried local commit (a cherry-picked hotfix) that no
     # pull made and no fresh obligation covers; the fleet is held to the code it actually runs, which
@@ -398,9 +477,12 @@ def _marker_only_restart_obsolete() -> bool:
         return False
     try:
         from hermes_cli.update_receipt import collect_fleet_versions, row_is_external
+
         fleet = collect_fleet_versions()
     except Exception as exc:
-        logger.debug("Fleet probe failed; keeping fleet-restart-pending marker: %s", exc)
+        logger.debug(
+            "Fleet probe failed; keeping fleet-restart-pending marker: %s", exc
+        )
         return False
     if not fleet:
         if owed is not None:
@@ -408,14 +490,22 @@ def _marker_only_restart_obsolete() -> bool:
         # No recorded owed set and no live gateway: settle only when the host itself shows nothing
         # the update could still owe a restart to, and HEAD still holds the code it pulled (#118742).
         try:
-            gatewayless = (checkout_sha == expected_sha or checkout_contains(expected_sha)) and host_owes_no_gateway_restart()
+            gatewayless = (
+                checkout_sha == expected_sha or checkout_contains(expected_sha)
+            ) and host_owes_no_gateway_restart()
         except Exception as exc:
-            logger.debug("Gateway-less host probe failed; keeping fleet-restart-pending marker: %s", exc)
+            logger.debug(
+                "Gateway-less host probe failed; keeping fleet-restart-pending marker: %s",
+                exc,
+            )
             return False
         if not gatewayless:
             return False
         _clear_fleet_restart_pending_marker()
-        logger.debug("Fleet-restart-pending marker discharged: host runs no gateway at %s", checkout_sha[:10])
+        logger.debug(
+            "Fleet-restart-pending marker discharged: host runs no gateway at %s",
+            checkout_sha[:10],
+        )
         return True
     covered = _fleet_covered_gateways(fleet)
     if covered is None:
@@ -430,7 +520,8 @@ def _marker_only_restart_obsolete() -> bool:
     _clear_fleet_restart_pending_marker()
     logger.debug(
         "Fleet-restart-pending marker discharged: %d gateway(s) already serve %s",
-        len(fleet), target_sha[:10],
+        len(fleet),
+        target_sha[:10],
     )
     return True
 
@@ -446,7 +537,9 @@ def _receipt_restart_phase_completed(receipt: dict) -> str | None:
     return str(post_sha) if post_sha else None
 
 
-def _pending_fleet_restart_needed(*, receipt: dict | None = None, pending_manual: list[dict] | None = None) -> bool:
+def _pending_fleet_restart_needed(
+    *, receipt: dict | None = None, pending_manual: list[dict] | None = None
+) -> bool:
     """Require identity-matched gateways at checkout HEAD for update catch-up."""
     from hermes_cli.update_cmd import _current_checkout_sha
     from hermes_cli.update_receipt import read_latest_receipt
@@ -465,7 +558,9 @@ def _pending_fleet_restart_needed(*, receipt: dict | None = None, pending_manual
     return not _live_fleet_covers_receipt(_current_checkout_sha(), receipt, owed)
 
 
-def _update_owes_fleet_restart(*, receipt: dict | None = None, pending_manual: list[dict] | None = None) -> bool:
+def _update_owes_fleet_restart(
+    *, receipt: dict | None = None, pending_manual: list[dict] | None = None
+) -> bool:
     """Hold a completed restart to the code it pulled, not a later checkout HEAD."""
     from hermes_cli.update_cmd import _current_checkout_sha
     from hermes_cli.update_receipt import read_latest_receipt
@@ -484,7 +579,9 @@ def _update_owes_fleet_restart(*, receipt: dict | None = None, pending_manual: l
     restarted_to = _receipt_restart_phase_completed(receipt)
     # A fleet an operator has since restarted onto a moved checkout (``hermes gateway restart`` —
     # the remedy this warning names) has nothing of the update left to owe either.
-    if restarted_to and _live_fleet_covers_receipt(restarted_to, receipt, owed, accept_states=("current", "stale")):
+    if restarted_to and _live_fleet_covers_receipt(
+        restarted_to, receipt, owed, accept_states=("current", "stale")
+    ):
         return False
     return not _live_fleet_covers_receipt(_current_checkout_sha(), receipt, owed)
 
@@ -492,8 +589,14 @@ def _update_owes_fleet_restart(*, receipt: dict | None = None, pending_manual: l
 def _warn_pending_fleet_restart(*, startup: bool = False) -> None:
     """Print the specific interrupted-update fleet-restart warning."""
     stream = sys.stderr if startup else sys.stdout
-    print("⚠ A previous `hermes update` pulled new code but did not restart running gateways.", file=stream)
-    print("  Gateways may still be serving pre-update modules (mixed sys.modules).", file=stream)
+    print(
+        "⚠ A previous `hermes update` pulled new code but did not restart running gateways.",
+        file=stream,
+    )
+    print(
+        "  Gateways may still be serving pre-update modules (mixed sys.modules).",
+        file=stream,
+    )
     if startup:
         print("  Run `hermes update` or `hermes gateway restart`.", file=stream)
 
@@ -501,7 +604,10 @@ def _warn_pending_fleet_restart(*, startup: bool = False) -> None:
 def _warn_pending_fleet_restart_on_startup() -> None:
     """Cheap CLI-startup hint. Never restarts; never raises."""
     from hermes_cli.update_receipt import read_latest_receipt
-    from hermes_cli.update_serve_obligations import retain_receipt_manual_serves, warn_pending_manual_serves
+    from hermes_cli.update_serve_obligations import (
+        retain_receipt_manual_serves,
+        warn_pending_manual_serves,
+    )
 
     receipt = read_latest_receipt() or {}
     pending_manual = None
@@ -547,7 +653,10 @@ def _unit_main_pid(scope_cmd: list, svc_name: str) -> int:
     identity that cannot be proved keeps its own restart.
     """
     try:
-        result = _systemctl(list(scope_cmd) + ["show", svc_name, "--property=MainPID", "--value"], timeout=10)
+        result = _systemctl(
+            list(scope_cmd) + ["show", svc_name, "--property=MainPID", "--value"],
+            timeout=10,
+        )
     except (OSError, subprocess.TimeoutExpired):
         return 0
     if getattr(result, "returncode", 1) != 0:
@@ -570,7 +679,9 @@ def _restart_systemd_gateway_units_best_effort(failed: list, listings) -> None:
     from hermes_cli.update_host_obligation import collapse_units_to_host_processes
 
     answered = set()
-    targets: dict[str, tuple[str, list, str]] = {}  # "<scope>/<unit>" -> (scope, scope_cmd, unit)
+    targets: dict[
+        str, tuple[str, list, str]
+    ] = {}  # "<scope>/<unit>" -> (scope, scope_cmd, unit)
     for scope, scope_cmd, result in listings:
         answered.add(scope)
         if result.returncode != 0:
@@ -578,8 +689,9 @@ def _restart_systemd_gateway_units_best_effort(failed: list, listings) -> None:
             continue
         _for_each_systemd_gateway_unit(
             result.stdout,
-            process_unit=lambda svc_name, _scope=scope, _cmd=scope_cmd: targets.setdefault(
-                f"{_scope}/{svc_name}", (_scope, _cmd, svc_name)),
+            process_unit=lambda svc_name, _scope=scope, _cmd=scope_cmd: (
+                targets.setdefault(f"{_scope}/{svc_name}", (_scope, _cmd, svc_name))
+            ),
             on_unit_timeout=lambda svc_name, exc: failed.append(svc_name),
         )
 
@@ -588,7 +700,8 @@ def _restart_systemd_gateway_units_best_effort(failed: list, listings) -> None:
     if len(keys) > 1:
         # Only worth a `systemctl show` round when several units could be one process.
         keys, covered = collapse_units_to_host_processes(
-            keys, lambda key: _unit_main_pid(targets[key][1], targets[key][2]))
+            keys, lambda key: _unit_main_pid(targets[key][1], targets[key][2])
+        )
     for unit_key, owner_key in covered.items():
         print(
             f"  • {unit_key} is a legacy per-profile unit sharing one host gateway process with "
@@ -604,13 +717,21 @@ def _restart_systemd_gateway_units_best_effort(failed: list, listings) -> None:
         if _needs_sudo(scope):
             manage_cmd = ["sudo", "-n"] + manage_cmd
         try:
-            result = _systemctl_reset_and_restart(manage_cmd, svc_name, scope_cmd=scope_cmd)
-            if result.returncode != 0 or not _wait_for_service_active(scope_cmd, svc_name):
+            result = _systemctl_reset_and_restart(
+                manage_cmd, svc_name, scope_cmd=scope_cmd
+            )
+            if result.returncode != 0 or not _wait_for_service_active(
+                scope_cmd, svc_name
+            ):
                 failed.append(svc_name)
         except subprocess.TimeoutExpired:
             failed.append(svc_name)
     # A timeout or missing executable is not an empty scope.
-    failed.extend(f"systemd-{scope} (listing unavailable)" for scope, _ in _SYSTEMD_SCOPES if scope not in answered)
+    failed.extend(
+        f"systemd-{scope} (listing unavailable)"
+        for scope, _ in _SYSTEMD_SCOPES
+        if scope not in answered
+    )
 
 
 def _live_fleet_current_rows() -> list[dict] | None:
@@ -622,13 +743,17 @@ def _live_fleet_current_rows() -> list[dict] | None:
         return None
     try:
         from hermes_cli.update_receipt import collect_fleet_versions
+
         fleet = collect_fleet_versions()
     except Exception as exc:
         logger.debug("Pending fleet restart: fleet probe failed: %s", exc)
         return None
     if not fleet or _fleet_covered_gateways(fleet) is None:
         return None
-    if all(row.get("state") == "current" and str(row.get("code_sha")) == checkout_sha for row in fleet):
+    if all(
+        row.get("state") == "current" and str(row.get("code_sha")) == checkout_sha
+        for row in fleet
+    ):
         return fleet
     return None
 
@@ -650,6 +775,7 @@ def _restart_identity_sha() -> str:
         return sha
     with suppress(Exception):
         from hermes_cli.update_receipt import read_latest_receipt
+
         post_update = (read_latest_receipt() or {}).get("post_update")
         if isinstance(post_update, dict):
             return str(post_update.get("sha") or "")
@@ -668,10 +794,16 @@ def _run_pending_fleet_restart() -> bool:
     See #95294.
     """
     from hermes_cli.update_cmd import _m
-    from hermes_cli.update_host_obligation import host_restart_already_completed, mark_host_restart_completed
+    from hermes_cli.update_host_obligation import (
+        host_restart_already_completed,
+        mark_host_restart_completed,
+    )
+
     checkout_sha = _restart_identity_sha()
     if host_restart_already_completed(checkout_sha):
-        print("  ✓ This host's gateway was already restarted for this update — not restarting it again.")
+        print(
+            "  ✓ This host's gateway was already restarted for this update — not restarting it again."
+        )
         return True
     print("→ Restarting gateways left on pre-update code...")
     # Warn if legacy Hermes gateway unit files are still installed. When both hermes.service (from a
@@ -680,7 +812,11 @@ def _run_pending_fleet_restart() -> bool:
     # user migrates.
     try:
         from hermes_cli.gateway import (
-            find_gateway_pids, is_macos, is_windows, kill_gateway_processes, supports_systemd_services,
+            find_gateway_pids,
+            is_macos,
+            is_windows,
+            kill_gateway_processes,
+            supports_systemd_services,
             _wait_for_gateway_exit,
         )
     except Exception as exc:
@@ -698,13 +834,19 @@ def _run_pending_fleet_restart() -> bool:
     # Windows the stop/start pair then reports "No gateway was running" plus a second spawn
     # (#117051). Skip when EVERY live gateway is current on the checkout SHA.
     if pids and _live_fleet_current_rows() is not None:
-        print("  ✓ Every running gateway already serves the checkout code — nothing to restart.")
+        print(
+            "  ✓ Every running gateway already serves the checkout code — nothing to restart."
+        )
         return True
 
     failed: list = []
     try:
         # Snapshot before stopping: Restart=no units can disappear from list-units on a clean exit.
-        systemd_listings = list(_systemd_gateway_unit_listings()) if supports_systemd_services() else None
+        systemd_listings = (
+            list(_systemd_gateway_unit_listings())
+            if supports_systemd_services()
+            else None
+        )
         # Stop old processes before supervisor recovery, never its freshly verified workers.
         if pids != []:
             try:
@@ -712,7 +854,7 @@ def _run_pending_fleet_restart() -> bool:
             except Exception:
                 leftover = list(pids or [])
             if leftover:
-                with _best_effort('Pending fleet restart: PID stop failed: %s'):
+                with _best_effort("Pending fleet restart: PID stop failed: %s"):
                     kill_gateway_processes(all_profiles=True)
                     _wait_for_gateway_exit(timeout=5.0, force_after=None)
         # --- Systemd services (Linux) --- Discover all hermes-gateway* units (default + profiles) plus
@@ -724,13 +866,16 @@ def _run_pending_fleet_restart() -> bool:
         # isolation happens inside.
         if is_macos():
             try:
-                _restart_macos_launchd_gateways([], failed, 45.0, require_supervision=True)
+                _restart_macos_launchd_gateways(
+                    [], failed, 45.0, require_supervision=True
+                )
             except Exception as exc:
                 logger.debug("Pending fleet restart: launchd failed: %s", exc)
                 failed.append("launchd")
         if is_windows():
             try:
                 from hermes_cli import gateway_windows
+
                 if gateway_windows.is_installed():
                     gateway_windows.restart()
             except Exception as exc:
@@ -753,7 +898,9 @@ def _run_pending_fleet_restart() -> bool:
         return False
 
 
-def _defer_fleet_restart_after_update(*, update_complete: bool, resume_incomplete: bool = False) -> None:
+def _defer_fleet_restart_after_update(
+    *, update_complete: bool, resume_incomplete: bool = False
+) -> None:
     """Record a deliberately deferred fleet restart and return/exit on outcome.
 
     ``hermes update --no-gateway-restart`` (cron running inside the gateway's
@@ -776,14 +923,18 @@ def _defer_fleet_restart_after_update(*, update_complete: bool, resume_incomplet
     print()
     print("→ Gateway restart skipped (--no-gateway-restart).")
     print("  Code and dependencies are updated; gateways still serve pre-update code.")
-    print("  Restart them separately: `hermes gateway restart` or a daily-restart cron.")
+    print(
+        "  Restart them separately: `hermes gateway restart` or a daily-restart cron."
+    )
     print("  (fleet restart deferred — marker kept for catch-up)")
     with suppress(Exception):
         from hermes_cli.update_receipt import record_skip
+
         record_skip("gateway_restart", "--no-gateway-restart: deferred, marker kept")
     partial = (not update_complete) or resume_incomplete
     with suppress(Exception):
         from hermes_cli.update_receipt import finalize_update_receipt
+
         finalize_update_receipt("partial" if partial else "success")
     if partial:
         sys.exit(1)
@@ -798,6 +949,7 @@ def _apply_pending_fleet_restart_catchup(*, defer: bool = False) -> None:
     cgroup would kill the caller.
     """
     from hermes_cli.update_cmd import _run_pending_fleet_restart
+
     if not _pending_fleet_restart_needed():
         return
     if defer:
@@ -822,26 +974,43 @@ def _apply_pending_fleet_restart_catchup(*, defer: bool = False) -> None:
     fleet = _live_fleet_current_rows()
     if fleet is not None:
         from hermes_cli.update_receipt import settle_latest_receipt_fleet
+
         settled = settle_latest_receipt_fleet(
-            fleet, discharges=lambda receipt: not _pending_fleet_restart_needed(receipt=receipt)
+            fleet,
+            discharges=lambda receipt: (
+                not _pending_fleet_restart_needed(receipt=receipt)
+            ),
         )
         if settled:
-            print(f"  ✓ Update receipt settled: {len(fleet)} gateway(s) serve the checkout code.")
+            print(
+                f"  ✓ Update receipt settled: {len(fleet)} gateway(s) serve the checkout code."
+            )
             return
-    print("  ⚠ Fleet restart ran, but gateways are still off the checkout code. Recover with: hermes gateway restart")
+    print(
+        "  ⚠ Fleet restart ran, but gateways are still off the checkout code. Recover with: hermes gateway restart"
+    )
     sys.exit(1)
 
 
 def _systemctl(cmd: list, *, timeout: float):
     """Run a systemctl (or sudo systemctl) invocation, capturing utf-8 text with a timeout."""
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
 
 
 # poll() takes signed 32-bit milliseconds; keep headroom for rounding in communicate().
 _SYSTEMCTL_RESTART_TIMEOUT_MAX = (2**31 - 1) // 1000 - 1
 
 
-def _systemd_restart_timeout(scope_cmd: list, svc_name: str, *, start_only: bool = False) -> float:
+def _systemd_restart_timeout(
+    scope_cmd: list, svc_name: str, *, start_only: bool = False
+) -> float:
     """Outwait the unit's stop + start budgets, not just the systemctl client.
 
     A client timeout does not cancel the manager's queued restart. Unknown or
@@ -856,7 +1025,8 @@ def _systemd_restart_timeout(scope_cmd: list, svc_name: str, *, start_only: bool
         budgets["TimeoutStopUSec"] = 90.0
     try:
         show = _systemctl(
-            scope_cmd + ["show", svc_name, "--property=TimeoutStopUSec,TimeoutStartUSec"],
+            scope_cmd
+            + ["show", svc_name, "--property=TimeoutStopUSec,TimeoutStartUSec"],
             timeout=5,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
@@ -868,7 +1038,11 @@ def _systemd_restart_timeout(scope_cmd: list, svc_name: str, *, start_only: bool
                 # The shared parser returns None for infinity/unrecognized units.
                 try:
                     raw = raw.strip()
-                    duration = int(raw) if raw.isascii() and raw.isdigit() else parse_systemd_duration_to_us(raw)
+                    duration = (
+                        int(raw)
+                        if raw.isascii() and raw.isdigit()
+                        else parse_systemd_duration_to_us(raw)
+                    )
                     if duration is not None and duration > 0:
                         budgets[key] = duration / 1_000_000
                 except (ValueError, OverflowError):
@@ -876,12 +1050,16 @@ def _systemd_restart_timeout(scope_cmd: list, svc_name: str, *, start_only: bool
     return min(sum(budgets.values()) + 15.0, _SYSTEMCTL_RESTART_TIMEOUT_MAX)
 
 
-def _systemctl_reset_and_restart(manage_cmd: list, svc_name: str, *, scope_cmd: list | None = None):
+def _systemctl_reset_and_restart(
+    manage_cmd: list, svc_name: str, *, scope_cmd: list | None = None
+):
     """``reset-failed`` then ``restart``: a unit parked in failed state by systemd's own
     auto-restart can wedge a plain ``restart`` against RestartSec backoff and stay dead."""
     # Property reads need no manage-units privileges: narrow sudoers may permit
     # restart/reset-failed but deny show. Keep the same user/system manager scope.
-    timeout = _systemd_restart_timeout(scope_cmd if scope_cmd is not None else manage_cmd, svc_name)
+    timeout = _systemd_restart_timeout(
+        scope_cmd if scope_cmd is not None else manage_cmd, svc_name
+    )
     _systemctl(manage_cmd + ["reset-failed", svc_name], timeout=10)
     return _systemctl(manage_cmd + ["restart", svc_name], timeout=timeout)
 
@@ -894,7 +1072,12 @@ def _systemd_unit_owned_by_update(scope_cmd: list, svc_name: str) -> bool:
     listed, not because it ran the updated code. Foreign or unreadable ownership prints a notice
     and leaves the unit alone; it is not a failed restart.
     """
-    from hermes_cli.update_fleet_scope import describe_skipped_runtime, systemd_unit_hermes_home, home_in_update_scope
+    from hermes_cli.update_fleet_scope import (
+        describe_skipped_runtime,
+        systemd_unit_hermes_home,
+        home_in_update_scope,
+    )
+
     home = systemd_unit_hermes_home(scope_cmd, svc_name)
     if home is not None and home_in_update_scope(home):
         return True
@@ -905,9 +1088,15 @@ def _systemd_unit_owned_by_update(scope_cmd: list, svc_name: str) -> bool:
 def _scoped_manual_gateway_pids(pids, *, keep=(), quiet: bool = False) -> list[int]:
     """*pids* whose live home this update owns (plus *keep*, PIDs already mapped to this
     install's profile PID files); every other gateway process is named and left running."""
-    from hermes_cli.update_fleet_scope import describe_skipped_runtime, partition_gateway_pids_by_scope
+    from hermes_cli.update_fleet_scope import (
+        describe_skipped_runtime,
+        partition_gateway_pids_by_scope,
+    )
+
     keep = set(keep)
-    owned, foreign = partition_gateway_pids_by_scope([pid for pid in pids if pid not in keep])
+    owned, foreign = partition_gateway_pids_by_scope([
+        pid for pid in pids if pid not in keep
+    ])
     if not quiet:
         for pid, home in foreign:
             print(describe_skipped_runtime("gateway process", f"PID {pid}", home))
@@ -927,7 +1116,9 @@ def _is_hermes_gateway_unit(unit: str) -> bool:
     )
 
 
-def _for_each_systemd_gateway_unit(list_units_stdout: str, *, process_unit, on_unit_timeout) -> None:
+def _for_each_systemd_gateway_unit(
+    list_units_stdout: str, *, process_unit, on_unit_timeout
+) -> None:
     """Process each hermes-gateway*/hermes-serve* unit from ``systemctl list-units``.
 
     ``TimeoutExpired`` from ``process_unit`` is isolated per unit via ``on_unit_timeout``
@@ -965,6 +1156,7 @@ def _service_unit_supports_graceful_sigusr1_restart(svc_name: str) -> bool:
 def _warn_incomplete_gateway_fleet_restart(failed_units: list) -> None:
     """Print an explicit incomplete-update warning for unrestarted units."""
     from hermes_cli.gateway import is_macos
+
     if not failed_units:
         return
     ordered = list(dict.fromkeys(failed_units))  # de-dup, discovery order
@@ -980,7 +1172,9 @@ def _warn_incomplete_gateway_fleet_restart(failed_units: list) -> None:
         print("  running pre-update code (mixed sys.modules). Recover with:")
         print("    hermes gateway status")
         print("    launchctl list | grep <label>")
-        print("    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist")
+        print(
+            "    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist"
+        )
         return
     print("  Skipped units may still be running pre-update code (mixed")
     print("  sys.modules). Restart them manually, then verify:")
@@ -993,7 +1187,9 @@ def _warn_incomplete_gateway_fleet_restart(failed_units: list) -> None:
 
 
 def _restart_launchd_gateway_after_update(
-    *, supervision_verify: bool = True, self_restart_pending: set | None = None,
+    *,
+    supervision_verify: bool = True,
+    self_restart_pending: set | None = None,
 ) -> tuple[list, list]:
     """Restart the invoking profile's launchd gateway after an update.
 
@@ -1012,9 +1208,14 @@ def _restart_launchd_gateway_after_update(
     See #88848.
     """
     from hermes_cli.gateway import (
-        get_launchd_label, get_launchd_plist_path, launchd_restart, wait_for_launchd_gateway_supervision,
-        _is_pid_ancestor_of_current_process, _launchctl_supervised_pid,
+        get_launchd_label,
+        get_launchd_plist_path,
+        launchd_restart,
+        wait_for_launchd_gateway_supervision,
+        _is_pid_ancestor_of_current_process,
+        _launchctl_supervised_pid,
     )
+
     current_label = get_launchd_label()
     old_pid = None
     try:
@@ -1023,7 +1224,9 @@ def _restart_launchd_gateway_after_update(
         # Snapshot BEFORE the restart: "supervising some pid" was true before too, so only a pid that
         # actually changed distinguishes a restart from a no-op (the sibling loop's contract). Read-only
         # and verification-only — the restart itself is never gated on `launchctl list` (#74973).
-        old_pid = _launchctl_supervised_pid(current_label) if supervision_verify else None
+        old_pid = (
+            _launchctl_supervised_pid(current_label) if supervision_verify else None
+        )
         try:
             launchd_restart()
         except subprocess.CalledProcessError as e:
@@ -1071,7 +1274,11 @@ def _restart_launchd_gateway_after_update(
 
 
 def _restart_macos_launchd_gateways(
-    restarted_services: list, failed_or_stale_units: list, drain_budget: float, *, require_supervision: bool = False,
+    restarted_services: list,
+    failed_or_stale_units: list,
+    drain_budget: float,
+    *,
+    require_supervision: bool = False,
     self_restart_pending: set | None = None,
 ) -> None:
     """Restart every launchd-managed gateway after an update (macOS).
@@ -1088,17 +1295,31 @@ def _restart_macos_launchd_gateways(
     cannot leave the rest of the fleet on old code (#68523).
     """
     from hermes_cli.gateway import (
-        get_launchd_label, get_launchd_plist_path, launchd_gateway_labels_for_install, legacy_launchd_labels_for_install,
-        _graceful_restart_via_sigusr1, _launchd_kickstart,
-        _locate_launchd_gateway_service, _wait_for_launchd_service_pid,
+        get_launchd_label,
+        get_launchd_plist_path,
+        launchd_gateway_labels_for_install,
+        legacy_launchd_labels_for_install,
+        _graceful_restart_via_sigusr1,
+        _launchd_kickstart,
+        _locate_launchd_gateway_service,
+        _wait_for_launchd_service_pid,
     )
+
     if require_supervision:
-        listing = subprocess.run(["launchctl", "list"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        listing = subprocess.run(
+            ["launchctl", "list"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
         if listing.returncode != 0:
             failed_or_stale_units.append("launchd (listing failed)")
             return
     _restarted, _failed = _restart_launchd_gateway_after_update(
-        supervision_verify=True, self_restart_pending=self_restart_pending)
+        supervision_verify=True, self_restart_pending=self_restart_pending
+    )
     restarted_services.extend(_restarted)
     failed_or_stale_units.extend(_failed)
     current_label = get_launchd_label()
@@ -1108,10 +1329,18 @@ def _restart_macos_launchd_gateways(
     # to the derivation; legacy_launchd_labels_for_install() credits one only when its plist is
     # provably this install's, so the #41403 boundary (never touch another install's fleet) holds.
     # See #115254.
-    legacy_labels = legacy_launchd_labels_for_install(exclude=set(derived_labels) | {current_label})
+    legacy_labels = legacy_launchd_labels_for_install(
+        exclude=set(derived_labels) | {current_label}
+    )
     if legacy_labels:
-        print(f"  ↻ legacy-labelled units of this install join the restart: {', '.join(legacy_labels)}")
-    from hermes_cli.update_fleet_scope import describe_skipped_runtime, launchd_label_foreign_home
+        print(
+            f"  ↻ legacy-labelled units of this install join the restart: {', '.join(legacy_labels)}"
+        )
+    from hermes_cli.update_fleet_scope import (
+        describe_skipped_runtime,
+        launchd_label_foreign_home,
+    )
+
     for label in derived_labels + legacy_labels:
         if label == current_label:
             continue
@@ -1125,17 +1354,27 @@ def _restart_macos_launchd_gateways(
             # reuse that domain so a sibling is never probed in one and restarted in another.
             domain, old_pid = _locate_launchd_gateway_service(label)
             if domain is None:
-                if require_supervision and get_launchd_plist_path().with_name(f"{label}.plist").exists():
+                if (
+                    require_supervision
+                    and get_launchd_plist_path().with_name(f"{label}.plist").exists()
+                ):
                     failed_or_stale_units.append(label)
                 continue  # A profile without an installed job has no restart target.
             graceful_ok = False
             if old_pid is not None and old_pid > 0:
                 print(f"  → {label}: draining (up to {int(drain_budget)}s)...")
                 from hermes_cli.update_cmd_drain_report import drain_progress_reporter
+
                 graceful_ok = _graceful_restart_via_sigusr1(
-                    old_pid, drain_timeout=drain_budget,
-                    on_progress=drain_progress_reporter(_gateway_home_for_pid(old_pid), budget_s=drain_budget))
-            if graceful_ok and _wait_for_launchd_service_pid(label, old_pid=old_pid, timeout=10.0, domain=domain):
+                    old_pid,
+                    drain_timeout=drain_budget,
+                    on_progress=drain_progress_reporter(
+                        _gateway_home_for_pid(old_pid), budget_s=drain_budget
+                    ),
+                )
+            if graceful_ok and _wait_for_launchd_service_pid(
+                label, old_pid=old_pid, timeout=10.0, domain=domain
+            ):
                 # KeepAlive already respawned it on new code — a kickstart would kill it.
                 restarted_services.append(label)
                 continue
@@ -1149,7 +1388,9 @@ def _restart_macos_launchd_gateways(
                     f"    Recover manually: launchctl kickstart -k {domain}/{label}"
                 )
                 continue
-            if _wait_for_launchd_service_pid(label, old_pid=old_pid, timeout=15.0, domain=domain):
+            if _wait_for_launchd_service_pid(
+                label, old_pid=old_pid, timeout=15.0, domain=domain
+            ):
                 restarted_services.append(label)
             else:
                 failed_or_stale_units.append(label)
@@ -1159,7 +1400,9 @@ def _restart_macos_launchd_gateways(
                 )
         except subprocess.TimeoutExpired:
             failed_or_stale_units.append(label)
-            print(f"  ⚠ launchctl timed out restarting {label}; continuing with remaining gateways")
+            print(
+                f"  ⚠ launchctl timed out restarting {label}; continuing with remaining gateways"
+            )
 
 
 def _surviving_gateway_pids_after_failed_restart():
@@ -1171,15 +1414,16 @@ def _surviving_gateway_pids_after_failed_restart():
     """
     try:
         from hermes_cli.gateway import find_gateway_pids
-        return _scoped_manual_gateway_pids(find_gateway_pids(all_profiles=True), quiet=True)
+
+        return _scoped_manual_gateway_pids(
+            find_gateway_pids(all_profiles=True), quiet=True
+        )
     except Exception as exc:  # pragma: no cover - defensive
         logger.debug("Could not probe for surviving gateways after update: %s", exc)
         return None
 
 
-_MANUAL_GATEWAY_SKIP_REASON = (
-    "manual gateway has no supervisor relaunch authority; left running for explicit operator restart"
-)
+_MANUAL_GATEWAY_SKIP_REASON = "manual gateway has no supervisor relaunch authority; left running for explicit operator restart"
 _DESKTOP_SERVE_SKIP_REASON = (
     "desktop app owns and respawns this serve backend;"
     " the recovery pass must not restart it out from under its supervisor"
@@ -1201,7 +1445,9 @@ _LAUNCHD_SERVE_SKIP_REASON = (
 )
 
 
-def _gateway_recovery_partition(plan, *, skip_profiles: set[str] | None = None) -> tuple[dict[str, str], list[dict]]:
+def _gateway_recovery_partition(
+    plan, *, skip_profiles: set[str] | None = None
+) -> tuple[dict[str, str], list[dict]]:
     """Partition pre-update runtimes into fresh-restart candidates and skips.
 
     Uses only the pre-checkout inventory: re-importing ``hermes_cli.gateway`` in the
@@ -1215,7 +1461,7 @@ def _gateway_recovery_partition(plan, *, skip_profiles: set[str] | None = None) 
     skip_profiles = skip_profiles or set()
     candidates: dict[str, str] = {}
     skipped: list[dict] = []
-    with _best_effort('Could not prepare fresh gateway restart profiles: %s'):
+    with _best_effort("Could not prepare fresh gateway restart profiles: %s"):
         for runtime in getattr(plan, "runtimes", ()) or ():
             kind = getattr(runtime, "kind", None)
             profile = getattr(runtime, "profile", None)
@@ -1238,7 +1484,12 @@ def _gateway_recovery_partition(plan, *, skip_profiles: set[str] | None = None) 
                     reason = _SERVE_SKIP_REASON
             else:
                 continue
-            skipped.append({"profile": profile, "kind": str(kind), "supervisor": str(supervisor), "reason": reason})
+            skipped.append({
+                "profile": profile,
+                "kind": str(kind),
+                "supervisor": str(supervisor),
+                "reason": reason,
+            })
     return candidates, skipped
 
 
@@ -1267,7 +1518,11 @@ def _warn_gateway_restart_phase_aborted(exc: BaseException, pids) -> None:
 
 
 def _drain_or_signal_gateway_for_update(
-    pid: int, drain_budget: float, label: str, *, self_restart_pending: set | None = None,
+    pid: int,
+    drain_budget: float,
+    label: str,
+    *,
+    self_restart_pending: set | None = None,
 ) -> bool:
     """Three-way triage (shared by systemd and bare-process paths) for handing a
     running gateway over to new code. Returns True when signalled/stopped.
@@ -1287,9 +1542,14 @@ def _drain_or_signal_gateway_for_update(
     force-drain cap (1800s) before killing its own updater's session. See #86684.
     """
     from hermes_cli.gateway import (
-        GATEWAY_LOOP_WEDGED, _escalate_wedged_gateway, _graceful_restart_via_sigusr1,
-        _is_pid_ancestor_of_current_process, _request_gateway_self_restart, probe_gateway_loop_liveness,
+        GATEWAY_LOOP_WEDGED,
+        _escalate_wedged_gateway,
+        _graceful_restart_via_sigusr1,
+        _is_pid_ancestor_of_current_process,
+        _request_gateway_self_restart,
+        probe_gateway_loop_liveness,
     )
+
     if _is_pid_ancestor_of_current_process(pid):
         print(
             f"  → {label}: update is running inside this gateway's "
@@ -1301,14 +1561,21 @@ def _drain_or_signal_gateway_for_update(
             self_restart_pending.add(pid)
         return accepted
     if probe_gateway_loop_liveness(pid) == GATEWAY_LOOP_WEDGED:
-        print(f"  ⚠ {label}: gateway event loop is unresponsive — skipping drain, forcing a bounded stop...")
+        print(
+            f"  ⚠ {label}: gateway event loop is unresponsive — skipping drain, forcing a bounded stop..."
+        )
         _escalate_wedged_gateway(pid)
         return True
     print(f"  → {label}: draining (up to {int(drain_budget)}s)...")
     from hermes_cli.update_cmd_drain_report import drain_progress_reporter
+
     return _graceful_restart_via_sigusr1(
-        pid, drain_timeout=drain_budget,
-        on_progress=drain_progress_reporter(_gateway_home_for_pid(pid), budget_s=drain_budget))
+        pid,
+        drain_timeout=drain_budget,
+        on_progress=drain_progress_reporter(
+            _gateway_home_for_pid(pid), budget_s=drain_budget
+        ),
+    )
 
 
 def _gateway_home_for_pid(pid: int):
@@ -1316,6 +1583,7 @@ def _gateway_home_for_pid(pid: int):
     with suppress(Exception):
         from hermes_cli.update_receipt import _profile_homes
         from gateway.status import read_runtime_status
+
         for _profile, home in _profile_homes():
             record = read_runtime_status(home / "gateway_state.json") or {}
             if record.get("pid") == pid:
@@ -1332,10 +1600,20 @@ def _sudo_noninteractive_ok(targeted_probe: list) -> bool:
     are about to elevate.
     """
     try:
-        if subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=5).returncode == 0:
+        if (
+            subprocess.run(
+                ["sudo", "-n", "true"], capture_output=True, timeout=5
+            ).returncode
+            == 0
+        ):
             return True
         # Blanket sudo refused — a targeted NOPASSWD sudoers entry may still work.
-        return subprocess.run(["sudo", "-n", *targeted_probe], capture_output=True, timeout=5).returncode == 0
+        return (
+            subprocess.run(
+                ["sudo", "-n", *targeted_probe], capture_output=True, timeout=5
+            ).returncode
+            == 0
+        )
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -1355,7 +1633,11 @@ def _resolve_manage_cmd(cache: dict, scope_: str, scope_cmd_: list, svc_name_: s
     cmd = scope_cmd_ + ["--no-ask-password"]
     if _needs_sudo(scope_):
         sudo_cmd = ["sudo", "-n"] + cmd
-        cmd = sudo_cmd if _sudo_noninteractive_ok(cmd + ["reset-failed", svc_name_]) else None
+        cmd = (
+            sudo_cmd
+            if _sudo_noninteractive_ok(cmd + ["reset-failed", svc_name_])
+            else None
+        )
     cache[scope_] = cmd
     return cmd
 
@@ -1366,13 +1648,23 @@ def _repair_unit_without_fatal_exit_park(svc_name: str, scope: str) -> None:
     regenerated user units parked (#118282). The gateway rewrites its USER unit at boot; a SYSTEM unit
     lives in /etc, so rewrite it here when we are root, else name the repair."""
     from hermes_cli.gateway import (
-        _SYSTEM_UNIT_DIR, GATEWAY_FATAL_CONFIG_EXIT_CODE, get_service_name,
-        refresh_systemd_unit_if_needed, user_systemd_unit_dir,
+        _SYSTEM_UNIT_DIR,
+        GATEWAY_FATAL_CONFIG_EXIT_CODE,
+        get_service_name,
+        refresh_systemd_unit_if_needed,
+        user_systemd_unit_dir,
     )
+
     system = scope == "system"
-    unit_path = (_SYSTEM_UNIT_DIR if system else user_systemd_unit_dir()) / f"{svc_name}.service"
+    unit_path = (
+        _SYSTEM_UNIT_DIR if system else user_systemd_unit_dir()
+    ) / f"{svc_name}.service"
     try:
-        parked = re.search(rf"^RestartPreventExitStatus=.*\b{GATEWAY_FATAL_CONFIG_EXIT_CODE}\b", unit_path.read_text(encoding="utf-8"), re.M)
+        parked = re.search(
+            rf"^RestartPreventExitStatus=.*\b{GATEWAY_FATAL_CONFIG_EXIT_CODE}\b",
+            unit_path.read_text(encoding="utf-8"),
+            re.M,
+        )
     except OSError:
         return
     if parked:
@@ -1397,8 +1689,15 @@ def _repair_unit_without_fatal_exit_park(svc_name: str, scope: str) -> None:
 
 
 def _restart_one_systemd_gateway_unit(
-    svc_name: str, *, scope: str, scope_cmd: list, drain_budget: float, _manage_cmd_cache: dict,
-    restarted_services: list, failed_or_stale_units: list, self_restart_pending: set | None = None,
+    svc_name: str,
+    *,
+    scope: str,
+    scope_cmd: list,
+    drain_budget: float,
+    _manage_cmd_cache: dict,
+    restarted_services: list,
+    failed_or_stale_units: list,
+    self_restart_pending: set | None = None,
 ) -> None:
     """Restart one active systemd gateway/serve unit: graceful SIGUSR1 drain, then forced restart.
 
@@ -1420,14 +1719,18 @@ def _restart_one_systemd_gateway_unit(
     _main_pid = 0
     if _service_unit_supports_graceful_sigusr1_restart(svc_name):
         try:
-            _show = _systemctl(scope_cmd + ["show", svc_name, "--property=MainPID", "--value"], timeout=5)
+            _show = _systemctl(
+                scope_cmd + ["show", svc_name, "--property=MainPID", "--value"],
+                timeout=5,
+            )
             _main_pid = int((_show.stdout or "").strip() or 0)
         except (ValueError, subprocess.TimeoutExpired, FileNotFoundError):
             _main_pid = 0
 
     # Three-way triage (ancestor / wedged / graceful drain).
     _graceful_ok = _main_pid > 0 and _drain_or_signal_gateway_for_update(
-        _main_pid, drain_budget, svc_name, self_restart_pending=self_restart_pending)
+        _main_pid, drain_budget, svc_name, self_restart_pending=self_restart_pending
+    )
 
     if _graceful_ok:
         # ``Restart=always`` respawns only after RestartSec (60s in our unit; dead time for a
@@ -1452,7 +1755,9 @@ def _restart_one_systemd_gateway_unit(
                 f"auto-restart (~{int(_restart_sec)}s; "
                 "no root for an immediate restart)..."
             )
-        if _wait_for_service_active(scope_cmd, svc_name, timeout=max(10.0, _restart_sec + 10.0)):
+        if _wait_for_service_active(
+            scope_cmd, svc_name, timeout=max(10.0, _restart_sec + 10.0)
+        ):
             restarted_services.append(svc_name)
             return
         # Exited but not respawned (older unit without Restart=on-failure /
@@ -1504,7 +1809,11 @@ def _restart_one_systemd_gateway_unit(
 
 
 def _restart_systemd_gateway_units(
-    restarted_services, failed_or_stale_units, restarted_scoped_units, drain_budget, self_restart_pending=None,
+    restarted_services,
+    failed_or_stale_units,
+    restarted_scoped_units,
+    drain_budget,
+    self_restart_pending=None,
 ):
     """Restart every active hermes-gateway*/hermes-serve* systemd unit (user + system).
 
@@ -1512,6 +1821,7 @@ def _restart_systemd_gateway_units(
     (``scope/name``); failures → ``failed_or_stale_units``. Per-unit timeouts isolated.
     """
     from hermes_cli.gateway import supports_systemd_services, _ensure_user_systemd_env
+
     if not supports_systemd_services():
         return
     _manage_cmd_cache: dict = {}
@@ -1557,7 +1867,9 @@ def _restart_systemd_gateway_units(
                 on_unit_timeout=_on_unit_timeout,
             )
         finally:
-            restarted_scoped_units.update(f"{scope}/{name}" for name in restarted_services[_scope_mark:])
+            restarted_scoped_units.update(
+                f"{scope}/{name}" for name in restarted_services[_scope_mark:]
+            )
 
 
 @dataclass
@@ -1597,11 +1909,15 @@ class _GatewayRestartOutcome:
         """Best-effort ``record_gateway_restart`` from the current bookkeeping."""
         with suppress(Exception):
             from hermes_cli.update_receipt import record_gateway_restart
+
             record_gateway_restart(
-                restarted_services=self.restarted_services, relaunched_profiles=self.relaunched_profiles,
+                restarted_services=self.restarted_services,
+                relaunched_profiles=self.relaunched_profiles,
                 externally_supervised_profiles=self.externally_supervised_profiles,
-                killed_pids=sorted(self.killed_pids), failed_units=self.failed_or_stale_units,
-                incomplete=self.incomplete, **extra,
+                killed_pids=sorted(self.killed_pids),
+                failed_units=self.failed_or_stale_units,
+                incomplete=self.incomplete,
+                **extra,
             )
 
 
@@ -1612,9 +1928,13 @@ def _restart_manual_gateways(out: _GatewayRestartOutcome, _drain_budget) -> None
     """
     import signal as _signal
     from hermes_cli.gateway import (
-        find_gateway_pids, find_profile_gateway_processes, _prepare_profile_gateway_update_restart, _get_service_pids,
+        find_gateway_pids,
+        find_profile_gateway_processes,
+        _prepare_profile_gateway_update_restart,
+        _get_service_pids,
         _wait_for_gateway_exit,
     )
+
     # Exclude just-restarted service PIDs so we don't kill what systemd/launchd spawned.
     service_pids = _get_service_pids(all_profiles=True)
     manual_pids = find_gateway_pids(exclude_pids=service_pids, all_profiles=True)
@@ -1648,7 +1968,11 @@ def _restart_manual_gateways(out: _GatewayRestartOutcome, _drain_budget) -> None
         # relaunches either way. The helper announces its choice first because a silent
         # full-budget wait reads as a hung update.
         if not _drain_or_signal_gateway_for_update(
-                pid, _drain_budget, proc.profile, self_restart_pending=out.self_restart_pending_pids):
+            pid,
+            _drain_budget,
+            proc.profile,
+            self_restart_pending=out.self_restart_pending_pids,
+        ):
             with suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, _signal.SIGTERM)
         # Wait ≤5s for exit: Telegram keeps the old getUpdates session ~30s; a new gateway
@@ -1674,11 +1998,19 @@ def _restart_manual_gateways(out: _GatewayRestartOutcome, _drain_budget) -> None
         for svc in out.restarted_services:
             print(f"  ✓ Restarted {svc}")
         if out.relaunched_profiles:
-            print(f"  ✓ Restarting manual gateway profile(s): {', '.join(out.relaunched_profiles)}")
+            print(
+                f"  ✓ Restarting manual gateway profile(s): {', '.join(out.relaunched_profiles)}"
+            )
         if out.externally_supervised_profiles:
             names = ", ".join(out.externally_supervised_profiles)
-            print(f"  ✓ Handed gateway profile(s) back to their external supervisor: {names}")
-        unmapped_count = (len(out.killed_pids) - len(out.relaunched_profiles) - len(out.externally_supervised_profiles))
+            print(
+                f"  ✓ Handed gateway profile(s) back to their external supervisor: {names}"
+            )
+        unmapped_count = (
+            len(out.killed_pids)
+            - len(out.relaunched_profiles)
+            - len(out.externally_supervised_profiles)
+        )
         if unmapped_count:
             print(f"  → Stopped {unmapped_count} manual gateway process(es)")
             print("    Restart manually: hermes gateway run")
@@ -1690,37 +2022,54 @@ def _force_kill_stuck_gateways(killed_pids) -> None:
     """Survivor sweep: gateways ignoring SIGTERM (stuck drain, blocked I/O, zombie) never
     exit, so the watcher never respawns and ImportErrors persist. Give graceful paths a
     moment, then SIGKILL remaining pre-update PIDs."""
-    with _best_effort('Post-restart survivor sweep failed: %s'):
+    with _best_effort("Post-restart survivor sweep failed: %s"):
         from hermes_cli.gateway import find_gateway_pids, _get_service_pids
+
         # --- Post-restart survivor sweep ----------------------------- Issue #17648: some gateways ignore
         # SIGTERM (stuck drain, blocked I/O, PID dead but zombie). The detached profile watchers wait 120s
         # for the old PID to exit — if it never does, no respawn happens and the user keeps hitting
         # ImportError against a stale sys.modules.
         _time.sleep(3.0)
-        _surviving = find_gateway_pids(exclude_pids=_get_service_pids(all_profiles=True), all_profiles=True)
+        _surviving = find_gateway_pids(
+            exclude_pids=_get_service_pids(all_profiles=True), all_profiles=True
+        )
         # Only PIDs we already tried to kill; newer ones are left alone.
         _stuck = [pid for pid in _surviving if pid in killed_pids]
         if _stuck:
             print()
-            print(f"  ⚠ {len(_stuck)} gateway process(es) ignored SIGTERM — force-killing")
+            print(
+                f"  ⚠ {len(_stuck)} gateway process(es) ignored SIGTERM — force-killing"
+            )
             from gateway.status import get_process_start_time, terminate_pid
+
             for pid in _stuck:
                 with suppress(ProcessLookupError, PermissionError, OSError):
                     # taskkill /T /F on Windows (no SIGKILL there), SIGKILL on POSIX.
-                    terminate_pid(pid, force=True, expected_start_time=get_process_start_time(pid))
+                    terminate_pid(
+                        pid, force=True, expected_start_time=get_process_start_time(pid)
+                    )
             # Let the OS reap so watchers see the exit and respawn.
             _time.sleep(1.5)
 
 
 def _recover_after_restart_phase_abort(
-    e, _pre_update_plan, out: _GatewayRestartOutcome, *, gateway_mode, restarted_scoped_units
+    e,
+    _pre_update_plan,
+    out: _GatewayRestartOutcome,
+    *,
+    gateway_mode,
+    restarted_scoped_units,
 ) -> None:
     """Phase-abort recovery: fresh-child restart + fail-closed verdict; updates ``out`` in place."""
     from hermes_cli.update_abort_recovery import _owed_stale_serve_rows
     from hermes_cli.update_cmd import (
-        _abort_recovery_is_complete, _recover_gateway_restart_after_abort, _surviving_pre_update_serve_runtimes,
-        _warn_stale_serve_runtimes, _write_gateway_update_exit_code,
+        _abort_recovery_is_complete,
+        _recover_gateway_restart_after_abort,
+        _surviving_pre_update_serve_runtimes,
+        _warn_stale_serve_runtimes,
+        _write_gateway_update_exit_code,
     )
+
     logger.debug("Gateway restart during update failed: %s", e)
     out.phase_errors.append(str(e))
     # Restart output never printed: assume stale unless provably no gateway runs.
@@ -1739,17 +2088,26 @@ def _recover_after_restart_phase_abort(
         if getattr(runtime, "kind", None) == "gateway"
         and isinstance(getattr(runtime, "profile", None), str)
     }
-    _already_restarted_profiles = set(out.relaunched_profiles) | set(out.externally_supervised_profiles)
+    _already_restarted_profiles = set(out.relaunched_profiles) | set(
+        out.externally_supervised_profiles
+    )
     _already_restarted_profiles.update(
         profile
         for profile in _planned_gateway_profiles
-        if any(_gateway_service_matches_profile(profile, service) for service in out.restarted_services)
+        if any(
+            _gateway_service_matches_profile(profile, service)
+            for service in out.restarted_services
+        )
     )
     _recovery_result = _recover_gateway_restart_after_abort(
-        _pre_update_plan, gateway_mode=gateway_mode, skip_profiles=_already_restarted_profiles,
+        _pre_update_plan,
+        gateway_mode=gateway_mode,
+        skip_profiles=_already_restarted_profiles,
         skip_units=set(restarted_scoped_units),
     )
-    _serve_units_failed = list((_recovery_result.get("serve_units") or {}).get("failed") or [])
+    _serve_units_failed = list(
+        (_recovery_result.get("serve_units") or {}).get("failed") or []
+    )
     # Deliberately NOT merged into ``restarted_services`` (gateway vocabulary feeding the
     # fleet probe); serve coverage lives in the recovery result/receipt. A serve/dashboard
     # still the SAME pre-update process is live on old code (unreachable by `gateway
@@ -1761,7 +2119,9 @@ def _recover_after_restart_phase_abort(
     # ("relaunch_attempted") was never observed and must not clear incomplete.
     _recovery_verified = set(_recovery_result.get("verified") or [])
     out.relaunched_profiles.extend(
-        profile for profile in sorted(_recovery_verified) if profile not in out.relaunched_profiles
+        profile
+        for profile in sorted(_recovery_verified)
+        if profile not in out.relaunched_profiles
     )
     if _abort_recovery_is_complete(
         planned_gateway_profiles=_planned_gateway_profiles,
@@ -1791,6 +2151,7 @@ def _gateway_drain_budget() -> float:
     """Seconds a drain-first (SIGUSR1) restart may wait for a gateway to exit; 45s floor."""
     try:
         from hermes_cli.gateway import _get_restart_exit_wait_budget
+
         return max(float(_get_restart_exit_wait_budget()), 45.0)
     except Exception:
         return 45.0
@@ -1803,13 +2164,20 @@ def _restart_gateway_fleet_after_update(_pre_update_plan, gateway_mode: bool):
     every planned gateway is verifiably covered.
     """
     from hermes_cli.update_cmd import _m, _write_gateway_update_exit_code
+
     # All bookkeeping is declared before the try so abort recovery and fleet reconciliation
     # can read it even if the phase raises early. ``pre_restart_gateway_pids`` stays empty
     # until we are about to stop/drain, so an early exception has nothing to fail closed on,
     # while a failure after stopping a discovered gateway fails closed on an empty survivor probe.
     out = _GatewayRestartOutcome(
-        incomplete=False, phase_errors=[], pre_restart_gateway_pids=[], restarted_services=[], failed_or_stale_units=[],
-        relaunched_profiles=[], externally_supervised_profiles=[], killed_pids=set(),
+        incomplete=False,
+        phase_errors=[],
+        pre_restart_gateway_pids=[],
+        restarted_services=[],
+        failed_or_stale_units=[],
+        relaunched_profiles=[],
+        externally_supervised_profiles=[],
+        killed_pids=set(),
     )
     # Scope-qualified twin (``user/hermes-serve`` vs ``system/hermes-serve`` are different
     # processes; abort recovery needs WHICH settled). Bare names stay in
@@ -1834,6 +2202,7 @@ def _restart_gateway_fleet_after_update(_pre_update_plan, gateway_mode: bool):
             _get_service_pids,
             _wait_for_gateway_exit,
         )
+
         # Drain budget covers ``restart_after_turn_timeout`` and stop()'s
         # ``restart_drain_timeout`` so a gateway waiting on a turn isn't hard-killed;
         # units without SIGUSR1 wiring just time out into ``systemctl restart``.
@@ -1842,12 +2211,17 @@ def _restart_gateway_fleet_after_update(_pre_update_plan, gateway_mode: bool):
         # Snapshot before any stop/drain so an empty survivor probe reads as "stopped
         # and never came back", not "nothing was running"; None fails closed.
         try:
-            out.pre_restart_gateway_pids = _scoped_manual_gateway_pids(find_gateway_pids(all_profiles=True), quiet=True)
+            out.pre_restart_gateway_pids = _scoped_manual_gateway_pids(
+                find_gateway_pids(all_profiles=True), quiet=True
+            )
         except Exception:
             out.pre_restart_gateway_pids = None
 
         _restart_systemd_gateway_units(
-            out.restarted_services, out.failed_or_stale_units, restarted_scoped_units, _drain_budget,
+            out.restarted_services,
+            out.failed_or_stale_units,
+            restarted_scoped_units,
+            _drain_budget,
             out.self_restart_pending_pids,
         )
 
@@ -1855,7 +2229,9 @@ def _restart_gateway_fleet_after_update(_pre_update_plan, gateway_mode: bool):
         if is_macos():
             with suppress(FileNotFoundError, ImportError):
                 _restart_macos_launchd_gateways(
-                    out.restarted_services, out.failed_or_stale_units, _drain_budget,
+                    out.restarted_services,
+                    out.failed_or_stale_units,
+                    _drain_budget,
                     self_restart_pending=out.self_restart_pending_pids,
                 )
 
@@ -1871,7 +2247,11 @@ def _restart_gateway_fleet_after_update(_pre_update_plan, gateway_mode: bool):
 
     except Exception as e:
         _recover_after_restart_phase_abort(
-            e, _pre_update_plan, out, gateway_mode=gateway_mode, restarted_scoped_units=restarted_scoped_units
+            e,
+            _pre_update_plan,
+            out,
+            gateway_mode=gateway_mode,
+            restarted_scoped_units=restarted_scoped_units,
         )
 
     out.restarted_scoped_units = set(restarted_scoped_units)
@@ -1881,7 +2261,12 @@ def _restart_gateway_fleet_after_update(_pre_update_plan, gateway_mode: bool):
 def _print_legacy_units_warning() -> None:
     """Legacy hermes.service fights hermes-gateway.service over the bot token; warn on
     every update until migrated."""
-    from hermes_cli.gateway import (has_legacy_hermes_units, _find_legacy_hermes_units, supports_systemd_services)
+    from hermes_cli.gateway import (
+        has_legacy_hermes_units,
+        _find_legacy_hermes_units,
+        supports_systemd_services,
+    )
+
     if not (supports_systemd_services() and has_legacy_hermes_units()):
         return
     print()
@@ -1912,20 +2297,32 @@ def _collect_fleet_snapshot(restart, rows_expected: bool) -> list:
     ``identity_pending`` so the matrix does not call it a pre-stamping gateway.
     """
     from hermes_cli.update_receipt import collect_fleet_versions
+
     pending = getattr(restart, "self_restart_pending_pids", None) or None
     if not rows_expected:
         return collect_fleet_versions(
-            pre_restart_pids=restart.pre_restart_gateway_pids, self_restart_pending=pending)
+            pre_restart_pids=restart.pre_restart_gateway_pids,
+            self_restart_pending=pending,
+        )
     pre_pids = restart.pre_restart_gateway_pids
     _fleet_deadline = _time.monotonic() + _FLEET_PROBE_SETTLE_TIMEOUT_SECONDS
     while True:
         _time.sleep(2.0)
-        snapshot = collect_fleet_versions(pre_restart_pids=pre_pids, self_restart_pending=pending)
-        unstamped = [row for row in snapshot if _fleet_row_identity_pending(row, pre_pids)]
-        if snapshot and not unstamped and not any(row.get("state") == "down" for row in snapshot):
+        snapshot = collect_fleet_versions(
+            pre_restart_pids=pre_pids, self_restart_pending=pending
+        )
+        unstamped = [
+            row for row in snapshot if _fleet_row_identity_pending(row, pre_pids)
+        ]
+        if (
+            snapshot
+            and not unstamped
+            and not any(row.get("state") == "down" for row in snapshot)
+        ):
             return snapshot
         if _time.monotonic() >= _fleet_deadline or _restarted_units_gone(
-                getattr(restart, "restarted_scoped_units", ())):
+            getattr(restart, "restarted_scoped_units", ())
+        ):
             for row in unstamped:
                 row["identity_pending"] = True
             return snapshot
@@ -1939,7 +2336,9 @@ def _fleet_row_identity_pending(row: dict, pre_restart_pids) -> bool:
         return False
     if pre_restart_pids is None:
         return False
-    return row.get("pid") not in {int(p) for p in pre_restart_pids if isinstance(p, int)}
+    return row.get("pid") not in {
+        int(p) for p in pre_restart_pids if isinstance(p, int)
+    }
 
 
 def _restarted_units_gone(scoped_units) -> bool:
@@ -1954,7 +2353,10 @@ def _restarted_units_gone(scoped_units) -> bool:
     for scoped in scoped_units:
         scope, _, name = scoped.partition("/")
         try:
-            stdout = _systemctl(scope_cmds[scope] + ["show", "-p", "LoadState,ActiveState", name], timeout=5).stdout
+            stdout = _systemctl(
+                scope_cmds[scope] + ["show", "-p", "LoadState,ActiveState", name],
+                timeout=5,
+            ).stdout
         except (KeyError, FileNotFoundError, subprocess.TimeoutExpired):
             return False
         props = dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
@@ -1965,7 +2367,14 @@ def _restarted_units_gone(scoped_units) -> bool:
     return True
 
 
-def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_resume, node_failures, update_complete):
+def _verify_fleet_after_update(
+    restart,
+    *,
+    _pre_update_plan,
+    _windows_gateway_resume,
+    node_failures,
+    update_complete,
+):
     """Post-restart verification: legacy-unit warning, dashboard cleanup, stale serve
     probe, fleet version matrix, plan-vs-execution reconciliation, receipt finalize.
 
@@ -1973,15 +2382,21 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
     may still be stale; otherwise clears the marker.
     """
     from hermes_cli.update_cmd import (
-        _finish_dashboard_update_cleanup, _m, _surviving_pre_update_serve_runtimes, _warn_stale_serve_runtimes,
+        _finish_dashboard_update_cleanup,
+        _m,
+        _surviving_pre_update_serve_runtimes,
+        _warn_stale_serve_runtimes,
     )
-    with _best_effort('Legacy unit check during update failed: %s'):
+
+    with _best_effort("Legacy unit check during update failed: %s"):
         _print_legacy_units_warning()
 
     # Restart a managed dashboard via systemd or stop stale manual ones (raw-killing
     # a systemd-owned PID reads as clean stop and leaves the Cloudflare origin dead).
     # Failed Node refresh leaves it untouched; already-restarted units aren't redone.
-    _finish_dashboard_update_cleanup(node_failures, already_restarted_units=set(restart.restarted_services))
+    _finish_dashboard_update_cleanup(
+        node_failures, already_restarted_units=set(restart.restarted_services)
+    )
 
     # Success-path twin of the abort-recovery probe: the restart phase only touches
     # units, so a unit-less `hermes serve` keeps stale sys.modules. Runs AFTER
@@ -1994,7 +2409,7 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
     # symbol added in the pulled range. The rows also feed the plan-vs-execution reconciliation below, so a
     # survivor is escalated (exit 1) instead of merely printed.
     _stale_serve_rows: "list | None" = None
-    with _best_effort('Failed to check for surviving serve runtimes: %s'):
+    with _best_effort("Failed to check for surviving serve runtimes: %s"):
         _stale_serve_rows = _surviving_pre_update_serve_runtimes(_pre_update_plan)
         if _stale_serve_rows:
             _warn_stale_serve_runtimes(_stale_serve_rows)
@@ -2007,8 +2422,9 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
     # instead of assuming the restart phase worked.
     # Phase 1 (#91277): post-update fleet version verification.
     _fleet_snapshot: list = []
-    with _best_effort('Fleet version verification failed: %s'):
+    with _best_effort("Fleet version verification failed: %s"):
         from hermes_cli.update_receipt import print_fleet_version_matrix
+
         # Cross-platform "rows expected" signal: (restarted_services or killed_pids)
         # never fires on Windows (pause/resume populates neither), so a healthy
         # resumed gateway yielded zero rows and exit 0.
@@ -2018,15 +2434,24 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
         # were unmapped exits 1 with "no rows" after correctly stopping them.
         _pre_restart, _killed = restart.fleet_probe_signals()
         _fleet_rows_expected = _m()._fleet_probe_expected_runtimes(
-            _pre_update_plan, _pre_restart, _windows_gateway_resume, restart.restarted_services, _killed,
+            _pre_update_plan,
+            _pre_restart,
+            _windows_gateway_resume,
+            restart.restarted_services,
+            _killed,
         )
         _fleet_snapshot = _collect_fleet_snapshot(restart, _fleet_rows_expected)
         if print_fleet_version_matrix(_fleet_snapshot):
             restart.incomplete = True
             # A proven-stale survivor must not keep running (its ticker yields every tick and
             # nothing else restarts it, #117275): hand it to the drain-first restart path.
-            from hermes_cli.update_cmd_stale_survivors import signal_stale_fleet_survivors
-            signal_stale_fleet_survivors(_fleet_snapshot, restart, _gateway_drain_budget())
+            from hermes_cli.update_cmd_stale_survivors import (
+                signal_stale_fleet_survivors,
+            )
+
+            signal_stale_fleet_survivors(
+                _fleet_snapshot, restart, _gateway_drain_budget()
+            )
         elif not _fleet_snapshot and _fleet_rows_expected:
             # collect_fleet_versions() swallows every failure, so zero rows with
             # expected runtimes is indistinguishable from health — fail (partial, exit 1).
@@ -2044,12 +2469,16 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
 
     # Every runtime the PLAN saw must appear in restart bookkeeping; an
     # unaccounted one is a silent miss and escalates like a STALE/DOWN row.
-    with _best_effort('Runtime-outcome reconciliation failed: %s'):
+    with _best_effort("Runtime-outcome reconciliation failed: %s"):
         # An unaccounted runtime is the silent-miss class (a platform branch re-discovered its own targets
         # and skipped one the inventory knew about) — escalate it exactly like a STALE/DOWN fleet row. See
         # #91277.
         if _pre_update_plan is not None and _pre_update_plan.runtimes:
-            from hermes_cli.update_inventory import (match_runtime_outcomes, report_unaccounted_runtimes)
+            from hermes_cli.update_inventory import (
+                match_runtime_outcomes,
+                report_unaccounted_runtimes,
+            )
+
             _runtime_outcomes = match_runtime_outcomes(
                 _pre_update_plan,
                 restarted_services=restart.restarted_services,
@@ -2069,17 +2498,21 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
             from hermes_cli.update_serve_obligations import defer_manual_serve
 
             for runtime, outcome in zip(_pre_update_plan.runtimes, _runtime_outcomes):
-                if outcome["outcome"] == "unaccounted" and defer_manual_serve(asdict(runtime), require_alive=True):
+                if outcome["outcome"] == "unaccounted" and defer_manual_serve(
+                    asdict(runtime), require_alive=True
+                ):
                     outcome["outcome"] = "deferred"
             if report_unaccounted_runtimes(_runtime_outcomes):
                 restart.incomplete = True
             with suppress(Exception):
                 import hermes_cli.update_receipt as _ur
+
                 if _ur._current is not None:
                     _ur._current.data["runtime_outcomes"] = _runtime_outcomes
 
-    with _best_effort('Update receipt finalize failed: %s'):
+    with _best_effort("Update receipt finalize failed: %s"):
         from hermes_cli.update_receipt import finalize_update_receipt
+
         _receipt_path = finalize_update_receipt(
             "partial" if restart.incomplete or not update_complete else "success",
             fleet=_fleet_snapshot,
@@ -2094,8 +2527,9 @@ def _verify_fleet_after_update(restart, *, _pre_update_plan, _windows_gateway_re
     _clear_fleet_restart_pending_marker()
     # Fleet is healthy on the new code: fold per-profile gateways into one multiplexer when nothing
     # blocks it (deterministic; never prompts), else print the blockers and the one-liner to run later.
-    with _best_effort('Multiplex auto-migration after update failed: %s'):
+    with _best_effort("Multiplex auto-migration after update failed: %s"):
         from hermes_cli.gateway_migrate import maybe_auto_migrate_after_update
+
         maybe_auto_migrate_after_update()
 
 
@@ -2118,7 +2552,11 @@ def _restart_phase_failure_is_incomplete(surviving, pre_restart_pids) -> bool:
 
 
 def _fleet_probe_expected_runtimes(
-    pre_update_plan, pre_restart_pids, windows_resume_token, restarted_services, killed_pids,
+    pre_update_plan,
+    pre_restart_pids,
+    windows_resume_token,
+    restarted_services,
+    killed_pids,
 ) -> bool:
     """Whether the post-update fleet probe should have produced rows.
 
@@ -2147,13 +2585,16 @@ def _fleet_probe_expected_runtimes(
         # Gateway-kind only: serve/dashboard plan records never publish a gateway_state.json
         # row, so a dashboard-only plan cannot ground a rows-expected verdict (#97332).
         if pre_update_plan is not None and any(
-            getattr(runtime, "kind", None) == "gateway" for runtime in pre_update_plan.runtimes
+            getattr(runtime, "kind", None) == "gateway"
+            for runtime in pre_update_plan.runtimes
         ):
             return True
     return False
 
 
-def _wait_for_service_active(scope_cmd_: list, svc_name_: str, timeout: float = 10.0) -> bool:
+def _wait_for_service_active(
+    scope_cmd_: list, svc_name_: str, timeout: float = 10.0
+) -> bool:
     """Poll ``systemctl is-active`` (0.5s) up to ``timeout``: the Stopped -> Started
     transition isn't instantaneous, so a one-shot check falsely reports down."""
     deadline = _time.monotonic() + max(timeout, 0.5)
@@ -2170,11 +2611,16 @@ def _wait_for_service_active(scope_cmd_: list, svc_name_: str, timeout: float = 
 _RESTART_SEC_UNITS = (("ms", 0.001), ("us", 0.000001), ("min", 60.0), ("s", 1.0))
 
 
-def _service_restart_sec(scope_cmd_: list, svc_name_: str, default: float = 0.0) -> float:
+def _service_restart_sec(
+    scope_cmd_: list, svc_name_: str, default: float = 0.0
+) -> float:
     """Read the unit's ``RestartUSec`` in seconds. ``is-active`` pollers must wait
     >= RestartSec + slack or they give up *during* the cooldown and misreport."""
     try:
-        _show = _systemctl(scope_cmd_ + ["show", svc_name_, "--property=RestartUSec", "--value"], timeout=5)
+        _show = _systemctl(
+            scope_cmd_ + ["show", svc_name_, "--property=RestartUSec", "--value"],
+            timeout=5,
+        )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return default
     raw = (_show.stdout or "").strip()

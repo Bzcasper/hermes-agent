@@ -24,14 +24,23 @@ from pathlib import Path, PurePosixPath
 # both layers probe and repair the same set.
 # See #57828.
 LAZY_REFRESH_IMPORT_PROBES: tuple[tuple[str, str], ...] = (
-    ("yaml", "SafeDumper"), ("dotenv", "load_dotenv"), ("click", "Command"),
-    ("certifi", "contents"), ("rich", "print"), ("cryptography", "__version__"),
+    ("yaml", "SafeDumper"),
+    ("dotenv", "load_dotenv"),
+    ("click", "Command"),
+    ("certifi", "contents"),
+    ("rich", "print"),
+    ("cryptography", "__version__"),
     ("jwt", "encode"),
 )
 
 LAZY_REFRESH_REPAIR_PACKAGES: dict[str, str] = {
-    "yaml": "PyYAML", "dotenv": "python-dotenv", "click": "click", "certifi": "certifi",
-    "rich": "rich", "cryptography": "cryptography", "jwt": "PyJWT",
+    "yaml": "PyYAML",
+    "dotenv": "python-dotenv",
+    "click": "click",
+    "certifi": "certifi",
+    "rich": "rich",
+    "cryptography": "cryptography",
+    "jwt": "PyJWT",
 }
 
 # ``hermes update`` renames the live ``hermes*.exe`` shims aside (``hermes.exe.old.<unix-ms>``) so
@@ -47,7 +56,9 @@ QUARANTINE_RESTORE_BACKOFF_MS: tuple[int, ...] = (0, 100, 250, 500, 1000)
 
 
 def restore_quarantined_shims(
-    moved: list[tuple[Path, Path]], *, stream=None,
+    moved: list[tuple[Path, Path]],
+    *,
+    stream=None,
     backoff_ms: tuple[int, ...] = QUARANTINE_RESTORE_BACKOFF_MS,
 ) -> list[tuple[Path, Path]]:
     """Rename quarantined shims back, retrying a lock instead of giving up.
@@ -149,8 +160,11 @@ def _read_marker_attempts(marker_path: Path) -> int:
 def _run_ensurepip(root: Path) -> None:
     """Best-effort pip bootstrap — a killed install can leave the venv with no pip module at all."""
     try:
-        subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade", "--default-pip"],
-                       cwd=root, capture_output=True)
+        subprocess.run(
+            [sys.executable, "-m", "ensurepip", "--upgrade", "--default-pip"],
+            cwd=root,
+            capture_output=True,
+        )
     except Exception:
         pass
 
@@ -170,7 +184,11 @@ def _pid_is_running(pid: int) -> bool:
 
             synchronize = 0x00100000
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            kernel32.OpenProcess.argtypes = [
+                ctypes.c_ulong,
+                ctypes.c_int,
+                ctypes.c_ulong,
+            ]
             kernel32.OpenProcess.restype = ctypes.c_void_p
             kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
             kernel32.WaitForSingleObject.restype = ctypes.c_ulong
@@ -220,7 +238,13 @@ INTERRUPTED_PULL_MARKER = "hermes-update-pull"
 # A fast-forward takes seconds; past this a "live" owner pid is a recycled one.
 _INTERRUPTED_PULL_MAX_AGE_SECONDS = 10 * 60
 # The user (or a killed updater) is mid-operation: its own state files own the tree.
-_GIT_OPERATION_IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+_GIT_OPERATION_IN_PROGRESS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+)
 _REGULAR_FILE_MODES = ("100644", "100755")
 
 
@@ -230,7 +254,7 @@ def _git_dir(root: Path) -> Path:
     if dot_git.is_file():
         text = dot_git.read_text(encoding="utf-8").strip()
         if text.startswith("gitdir:"):
-            return root / text[len("gitdir:"):].strip()
+            return root / text[len("gitdir:") :].strip()
     return dot_git
 
 
@@ -247,14 +271,27 @@ def _trees_git_could_write(git, pre: str, target: str) -> tuple[list[str], set[s
     path both sides changed count as git's whatever their content.
     """
     base = git("merge-base", pre, target).stdout.strip()
-    if not base or base == pre:  # fast-forward, or unrelated histories (only a reset can land those)
+    if (
+        not base or base == pre
+    ):  # fast-forward, or unrelated histories (only a reset can land those)
         return [target], set()
-    merged = git("merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", pre, target)
+    merged = git(
+        "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", pre, target
+    )
     if merged.returncode in (0, 1):  # 1: conflicts
         tree, *conflicted = merged.stdout.split("\0")
         return [target, tree], set(filter(None, conflicted))
-    changed = [set(filter(None, git("diff", "--name-only", "-z", "--no-renames", base, side).stdout.split("\0")))
-               for side in (pre, target)]
+    changed = [
+        set(
+            filter(
+                None,
+                git(
+                    "diff", "--name-only", "-z", "--no-renames", base, side
+                ).stdout.split("\0"),
+            )
+        )
+        for side in (pre, target)
+    ]
     return [target], changed[0] & changed[1]
 
 
@@ -272,7 +309,9 @@ def _hash_worktree(git, paths: list[str]) -> dict[str, str]:
     return blobs
 
 
-def _paths_git_wrote(git, root: Path, pre: str, target: str) -> tuple[list[str], list[str], set[str]] | None:
+def _paths_git_wrote(
+    git, root: Path, pre: str, target: str
+) -> tuple[list[str], list[str], set[str]] | None:
     """Paths the killed git already touched on the way to ``target``: (restore from HEAD, delete as added,
     directories git may have created for its added files).
 
@@ -294,30 +333,61 @@ def _paths_git_wrote(git, root: Path, pre: str, target: str) -> tuple[list[str],
             old_mode, new_mode, old_blob, new_blob, status = meta.lstrip(":").split()
             if (old_mode if status == "D" else new_mode) not in _REGULAR_FILE_MODES:
                 continue
-            entry = entries.setdefault(path, (old_mode, None if status == "A" else old_blob, []))
+            entry = entries.setdefault(
+                path, (old_mode, None if status == "A" else old_blob, [])
+            )
             entry[2].append((new_mode, None if status == "D" else new_blob))
-    worktree_blob = _hash_worktree(git, [path for path in entries if (root / path).is_file()])
+    worktree_blob = _hash_worktree(
+        git, [path for path in entries if (root / path).is_file()]
+    )
     restore, added = [], []
     for path, (old_mode, old_blob, new) in entries.items():
         file, blobs = root / path, {blob for _mode, blob in new if blob}
         if path not in worktree_blob:
             written = old_blob is not None  # unlinked (or deleted), not yet recreated
-        elif worktree_blob[path] == old_blob:  # only a mode change tells whether git got here
-            written = (sys.platform != "win32" and any(b == old_blob and m != old_mode for m, b in new)
-                       and bool(file.stat().st_mode & 0o100) != (old_mode == "100755"))
+        elif (
+            worktree_blob[path] == old_blob
+        ):  # only a mode change tells whether git got here
+            written = (
+                sys.platform != "win32"
+                and any(b == old_blob and m != old_mode for m, b in new)
+                and bool(file.stat().st_mode & 0o100) != (old_mode == "100755")
+            )
         elif worktree_blob[path] in blobs or path in unknown:
             written = True
         else:  # git's own file cut short starts one of the new blobs
             content = file.read_bytes()
-            written = any(subprocess.run(["git", "-C", str(root), "cat-file", "--filters", f"--path={path}", blob],
-                                         capture_output=True, check=True, timeout=120,
-                                         stdin=subprocess.DEVNULL).stdout.startswith(content) for blob in blobs)
+            written = any(
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(root),
+                        "cat-file",
+                        "--filters",
+                        f"--path={path}",
+                        blob,
+                    ],
+                    capture_output=True,
+                    check=True,
+                    timeout=120,
+                    stdin=subprocess.DEVNULL,
+                ).stdout.startswith(content)
+                for blob in blobs
+            )
         if written:
             (added if old_blob is None else restore).append(path)
-    new_dirs = {str(parent) for path, (_m, old_blob, _n) in entries.items() if old_blob is None
-                for parent in PurePosixPath(path).parents if parent.parts}
+    new_dirs = {
+        str(parent)
+        for path, (_m, old_blob, _n) in entries.items()
+        if old_blob is None
+        for parent in PurePosixPath(path).parents
+        if parent.parts
+    }
     if new_dirs:
-        new_dirs -= set(git("ls-tree", "-r", "-d", "--name-only", "-z", pre).stdout.split("\0"))
+        new_dirs -= set(
+            git("ls-tree", "-r", "-d", "--name-only", "-z", pre).stdout.split("\0")
+        )
     return restore, added, new_dirs
 
 
@@ -331,7 +401,12 @@ _merge_advice_shown = False
 
 
 # flock's EWOULDBLOCK and msvcrt LK_NBLCK's EACCES/EDEADLOCK: another process holds the claim.
-_CLAIM_HELD_ERRNOS = frozenset({errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK})
+_CLAIM_HELD_ERRNOS = frozenset({
+    errno.EAGAIN,
+    errno.EWOULDBLOCK,
+    errno.EACCES,
+    errno.EDEADLK,
+})
 
 
 def _lock_fd(fd: int, lock: bool) -> bool:
@@ -361,7 +436,9 @@ def _restore_claim(git_dir: Path):
     """Yields True while this launch holds the restore claim, False when another held it past the wait."""
     try:
         fd = os.open(git_dir / _RESTORE_CLAIM, os.O_RDWR | os.O_CREAT, 0o644)
-    except OSError:  # read-only git dir: no restore can write there either, the attempt reports why
+    except (
+        OSError
+    ):  # read-only git dir: no restore can write there either, the attempt reports why
         yield True
         return
     try:
@@ -450,74 +527,122 @@ def restore_interrupted_pull(project_root: Path | None = None) -> bool:
             return False
         with _restore_claim(marker.parent) as claimed:
             if not claimed:
-                print("⚠ Another Hermes launch is still repairing the checkout after an interrupted "
-                      "`hermes update`; if this one fails, launch again in a moment.", file=sys.stderr)
+                print(
+                    "⚠ Another Hermes launch is still repairing the checkout after an interrupted "
+                    "`hermes update`; if this one fails, launch again in a moment.",
+                    file=sys.stderr,
+                )
                 return False
             if not marker.is_file():
                 return True  # another launch finished while this one started: rerun from its tree
             return _restore_holding_claim(root, marker)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         # Never block launch: the import that follows surfaces any real breakage.
-        print(f"⚠ Could not check for an interrupted `hermes update`: {exc}", file=sys.stderr)
+        print(
+            f"⚠ Could not check for an interrupted `hermes update`: {exc}",
+            file=sys.stderr,
+        )
     return False
 
 
 def _restore_holding_claim(root: Path, marker: Path) -> bool:
     global _merge_advice_shown
     git_dir = marker.parent
-    fields = dict(line.partition("=")[::2] for line in marker.read_text(encoding="utf-8").splitlines())
+    fields = dict(
+        line.partition("=")[::2]
+        for line in marker.read_text(encoding="utf-8").splitlines()
+    )
     try:
         owner = int(fields.get("pid", ""))
     except ValueError:
         owner = -1
     # Our own pid is never the owner: this runs at startup, and containers hand a retry the
     # killed updater's pid.
-    if (owner != os.getpid() and _pid_is_running(owner)
-            and time.time() - marker.stat().st_mtime < _INTERRUPTED_PULL_MAX_AGE_SECONDS):
+    if (
+        owner != os.getpid()
+        and _pid_is_running(owner)
+        and time.time() - marker.stat().st_mtime < _INTERRUPTED_PULL_MAX_AGE_SECONDS
+    ):
         return False
     pre, target = fields.get("pre", "").strip(), fields.get("target", "").strip()
     stash = fields.get("stash", "").strip()
 
     def git(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "--literal-pathspecs", "-C", str(root), *args], input=stdin,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=120, stdin=None if stdin is not None else subprocess.DEVNULL)
+        return subprocess.run(
+            ["git", "--literal-pathspecs", "-C", str(root), *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            stdin=None if stdin is not None else subprocess.DEVNULL,
+        )
 
     if not pre or not target or git("rev-parse", "HEAD").stdout.strip() != pre:
         marker.unlink()  # git finished (HEAD moved) or the marker is unusable
         return False
     if any((git_dir / name).exists() for name in _GIT_OPERATION_IN_PROGRESS):
         merge_head = git_dir / "MERGE_HEAD"
-        if (not _merge_advice_shown and merge_head.is_file()
-                and merge_head.read_text(encoding="utf-8").strip() == target):
+        if (
+            not _merge_advice_shown
+            and merge_head.is_file()
+            and merge_head.read_text(encoding="utf-8").strip() == target
+        ):
             # The killed updater's own merge: its conflict markers may sit in startup modules.
             _merge_advice_shown = True
-            print(f"⚠ A killed `hermes update` left its merge unfinished. Run `git -C {root} merge --abort`, "
-                  "then launch again." + (f" Your local changes are in its stash ({stash})." if stash else ""),
-                  file=sys.stderr)
+            print(
+                f"⚠ A killed `hermes update` left its merge unfinished. Run `git -C {root} merge --abort`, "
+                "then launch again."
+                + (f" Your local changes are in its stash ({stash})." if stash else ""),
+                file=sys.stderr,
+            )
         return False
     # A killed claim holder's own git child can still be writing; scanning under it reads half a tree.
     if not _release_dead_index_lock(git_dir):
-        print("⚠ A running git holds the index after an interrupted `hermes update`; the next launch "
-              "finishes the restore.", file=sys.stderr)
+        print(
+            "⚠ A running git holds the index after an interrupted `hermes update`; the next launch "
+            "finishes the restore.",
+            file=sys.stderr,
+        )
         return False
     written = _paths_git_wrote(git, root, pre, target)
     if written is None:  # after a gc or re-clone: nothing left to compare against
         marker.unlink()
-        print(f"⚠ Ignoring a stale interrupted-update marker: commit {target[:10]} is gone.", file=sys.stderr)
+        print(
+            f"⚠ Ignoring a stale interrupted-update marker: commit {target[:10]} is gone.",
+            file=sys.stderr,
+        )
         return False
     restore, added, new_dirs = written
     if restore or added:
-        print("⚠ A previous `hermes update` was killed while git was writing the new code — "
-              f"restoring the checkout to {pre[:10]}...", file=sys.stderr)
+        print(
+            "⚠ A previous `hermes update` was killed while git was writing the new code — "
+            f"restoring the checkout to {pre[:10]}...",
+            file=sys.stderr,
+        )
         failed = None
         if restore:
-            run = git("restore", "--source=HEAD", "--staged", "--worktree", "--pathspec-from-file=-",
-                      "--pathspec-file-nul", stdin="\0".join(restore))
+            run = git(
+                "restore",
+                "--source=HEAD",
+                "--staged",
+                "--worktree",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+                stdin="\0".join(restore),
+            )
             failed = run if run.returncode else None
         if added and not failed:
-            run = git("rm", "-q", "--cached", "--ignore-unmatch", "--pathspec-from-file=-",
-                      "--pathspec-file-nul", stdin="\0".join(added))
+            run = git(
+                "rm",
+                "-q",
+                "--cached",
+                "--ignore-unmatch",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+                stdin="\0".join(added),
+            )
             failed = run if run.returncode else None
             for rel in added:
                 (root / rel).unlink(missing_ok=True)
@@ -525,8 +650,10 @@ def _restore_holding_claim(root: Path, marker: Path) -> bool:
             # No manual recipe: a reset would also wipe the edits this restore keeps, and the
             # marker stays so the next launch retries.
             reason = (failed.stderr.strip().splitlines() or ["git failed"])[-1]
-            print(f"  ✗ Could not restore it automatically ({reason}); the next launch retries.",
-                  file=sys.stderr)
+            print(
+                f"  ✗ Could not restore it automatically ({reason}); the next launch retries.",
+                file=sys.stderr,
+            )
             return False
     for rel in sorted(new_dirs, key=lambda d: d.count("/"), reverse=True):
         with contextlib.suppress(OSError):
@@ -536,7 +663,10 @@ def _restore_holding_claim(root: Path, marker: Path) -> bool:
         return False  # the killed git never reached the tree: nothing to put back
     print("  ✓ Checkout restored; `hermes update` updates it again.", file=sys.stderr)
     if stash:
-        print(f"  Your local changes are still in the update's stash ({stash}).", file=sys.stderr)
+        print(
+            f"  Your local changes are still in the update's stash ({stash}).",
+            file=sys.stderr,
+        )
     return True
 
 
@@ -551,7 +681,9 @@ def relaunch_after_restore() -> None:
     sys.stderr.flush()
     if sys.platform == "win32":
         # os.execv on Windows spawns and exits, detaching the console's wait on us.
-        sys.exit(subprocess.call(argv))  # windows-footgun: ok — interactive child keeps our console
+        sys.exit(
+            subprocess.call(argv)
+        )  # windows-footgun: ok — interactive child keeps our console
     os.execv(sys.executable, argv)
 
 
@@ -647,17 +779,27 @@ def _base_interpreter_is_externally_managed() -> bool:
 
         stdlib = Path(sysconfig.get_path("stdlib"))
         # uv 0.5+ moved the marker one level up next to a ``_uv_managed`` sentinel dir.
-        return ((stdlib / "EXTERNALLY-MANAGED").exists()
-                or (stdlib.parent / "EXTERNALLY-MANAGED").exists())
+        return (stdlib / "EXTERNALLY-MANAGED").exists() or (
+            stdlib.parent / "EXTERNALLY-MANAGED"
+        ).exists()
     except Exception:
         return False
 
 
-def _run_installer(tool: str, cmd: list[str], root: Path, env: dict | None = None) -> bool:
+def _run_installer(
+    tool: str, cmd: list[str], root: Path, env: dict | None = None
+) -> bool:
     """Run one installer command; captured output is replayed to stderr only on failure."""
     try:
-        result = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8",
-                                errors="replace", env=env)
+        result = subprocess.run(
+            cmd,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+        )
     except Exception as exc:
         print(f"  ✗ Early venv repair could not run {tool}: {exc}", file=sys.stderr)
         return False
@@ -682,10 +824,17 @@ def _run_repair_install(specs: list[str], project_root: Path) -> bool:
             env = {**os.environ, "VIRTUAL_ENV": str(project_root / "venv")}
             env.pop("PYTHONHOME", None)
             env.pop("PYTHONPATH", None)
-            return _run_installer("uv", [uv, "pip", "install", "--force-reinstall", *specs],
-                                  project_root, env)
-        print("  ⚠ Base interpreter is externally managed and no uv binary was "
-              "found; retrying repair via pip with PEP 668 override.", file=sys.stderr)
+            return _run_installer(
+                "uv",
+                [uv, "pip", "install", "--force-reinstall", *specs],
+                project_root,
+                env,
+            )
+        print(
+            "  ⚠ Base interpreter is externally managed and no uv binary was "
+            "found; retrying repair via pip with PEP 668 override.",
+            file=sys.stderr,
+        )
     _run_ensurepip(project_root)
     pip_cmd = [sys.executable, "-m", "pip", "install", "--force-reinstall"]
     if externally_managed:
@@ -700,10 +849,15 @@ def _pytest_owns_live_checkout(root: Path) -> bool:
     inherit ``PYTEST_CURRENT_TEST``; without this guard a broken dev venv would get a REAL
     ensurepip + force-reinstall from inside a running suite. tmp_path roots are unaffected.
     """
-    return "PYTEST_CURRENT_TEST" in os.environ and root == Path(__file__).resolve().parent.parent
+    return (
+        "PYTEST_CURRENT_TEST" in os.environ
+        and root == Path(__file__).resolve().parent.parent
+    )
 
 
-def recover_if_needed(project_root: Path | None = None, argv: list[str] | None = None) -> None:
+def recover_if_needed(
+    project_root: Path | None = None, argv: list[str] | None = None
+) -> None:
     """Repair wiped core packages so ``hermes_cli.main`` can import at all.
 
     Fast path (no marker present) is two ``lstat`` calls. Only acts when a recovery marker from a
@@ -757,14 +911,23 @@ def recover_if_needed(project_root: Path | None = None, argv: list[str] | None =
             return
         try:
             specs = _pinned_specs(broken, root)
-            print("⚠ Core package(s) broken by an interrupted update — "
-                  f"repairing before launch: {', '.join(broken)}", file=sys.stderr)
+            print(
+                "⚠ Core package(s) broken by an interrupted update — "
+                f"repairing before launch: {', '.join(broken)}",
+                file=sys.stderr,
+            )
             if _run_repair_install(specs, root) and not _probe_broken_packages():
                 print("  ✓ Core packages repaired.", file=sys.stderr)
             else:
-                print("  ✗ Automatic repair incomplete. Recover manually with:", file=sys.stderr)
-                print(f"    {sys.executable} -m pip install --force-reinstall " + " ".join(specs),
-                      file=sys.stderr)
+                print(
+                    "  ✗ Automatic repair incomplete. Recover manually with:",
+                    file=sys.stderr,
+                )
+                print(
+                    f"    {sys.executable} -m pip install --force-reinstall "
+                    + " ".join(specs),
+                    file=sys.stderr,
+                )
         finally:
             _release_recovery_lock(root)
     except Exception:
@@ -823,23 +986,35 @@ def _complete_pending_core_install(root: Path, core_marker: Path) -> bool:
         # Read attempts before claiming the lock so a persistently-failing install stops early.
         attempts = _read_marker_attempts(core_marker)
         if attempts >= _EARLY_CORE_INSTALL_MAX_ATTEMPTS:
-            print("⚠ Pending interrupted-update install has already failed "
-                  f"{attempts} times in the early pass — leaving it for the "
-                  "post-import recovery path.", file=sys.stderr)
+            print(
+                "⚠ Pending interrupted-update install has already failed "
+                f"{attempts} times in the early pass — leaving it for the "
+                "post-import recovery path.",
+                file=sys.stderr,
+            )
             return False
         if not _claim_recovery_lock(root):
             return False
         try:
-            print("⚠ A previous `hermes update` was interrupted mid-install — "
-                  "finishing dependency installation now (before any native "
-                  "extensions load)...", file=sys.stderr)
+            print(
+                "⚠ A previous `hermes update` was interrupted mid-install — "
+                "finishing dependency installation now (before any native "
+                "extensions load)...",
+                file=sys.stderr,
+            )
             ir.run_core_install(root)
         except Exception as exc:
             new_attempts = ir.bump_marker_attempts(core_marker)
-            print(f"  ✗ Early interrupted-install completion failed (attempt "
-                  f"{new_attempts}/{_EARLY_CORE_INSTALL_MAX_ATTEMPTS}): {exc}", file=sys.stderr)
-            print("  The next launch will retry; hermes will keep working from "
-                  "the current venv in the meantime.", file=sys.stderr)
+            print(
+                f"  ✗ Early interrupted-install completion failed (attempt "
+                f"{new_attempts}/{_EARLY_CORE_INSTALL_MAX_ATTEMPTS}): {exc}",
+                file=sys.stderr,
+            )
+            print(
+                "  The next launch will retry; hermes will keep working from "
+                "the current venv in the meantime.",
+                file=sys.stderr,
+            )
             return False
         finally:
             _release_recovery_lock(root)
@@ -848,7 +1023,9 @@ def _complete_pending_core_install(root: Path, core_marker: Path) -> bool:
             core_marker.unlink()
         except OSError:
             pass
-        print("  ✓ Dependency installation completed in the early pass.", file=sys.stderr)
+        print(
+            "  ✓ Dependency installation completed in the early pass.", file=sys.stderr
+        )
         return True
     except Exception:
         return False  # Never block launch — the marker stays for the post-import path.

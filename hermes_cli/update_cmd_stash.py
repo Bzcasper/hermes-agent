@@ -46,14 +46,17 @@ def _intent_to_add_paths(porcelain_z: str) -> tuple[str, ...]:
     the leading ``" A"`` test cannot match.
     """
     return tuple(
-        record[3:] for record in porcelain_z.split("\0")
+        record[3:]
+        for record in porcelain_z.split("\0")
         if len(record) > 3 and record[0] == " " and record[1] == "A"
     )
 
 
 def _git_paths_z(git_cmd: list[str], args: list[str], cwd: Path):
     """NUL-separated path listing as a set, or None when git failed (surrogateescape keeps odd filenames)."""
-    result = _git_quiet(git_cmd, args, cwd, text=True, encoding="utf-8", errors="surrogateescape")
+    result = _git_quiet(
+        git_cmd, args, cwd, text=True, encoding="utf-8", errors="surrogateescape"
+    )
     if result is None or result.returncode != 0:
         return None
     return {path for path in result.stdout.split("\0") if path}
@@ -75,6 +78,7 @@ def _print_first_line(text: str) -> None:
 
 def _stash_local_changes_if_needed(git_cmd: list[str], cwd: Path) -> Optional[str]:
     from hermes_cli.update_cmd import _git_run
+
     status = _git_run(git_cmd, ["status", "--porcelain", "-z"], cwd, check=True)
     if not status.stdout.strip():
         return None
@@ -95,41 +99,66 @@ def _stash_local_changes_if_needed(git_cmd: list[str], cwd: Path) -> Optional[st
         if add.returncode != 0:
             _print_nonempty(add.stderr)
 
-    stash_name = datetime.now(timezone.utc).strftime(f"{_AUTOSTASH_NAME_PREFIX}%Y%m%d-%H%M%S")
+    stash_name = datetime.now(timezone.utc).strftime(
+        f"{_AUTOSTASH_NAME_PREFIX}%Y%m%d-%H%M%S"
+    )
     print("→ Local changes detected — stashing before update...")
-    prev_stash = _git_run(git_cmd, ["rev-parse", "--verify", "refs/stash"], cwd).stdout.strip()
-    push = _git_run(git_cmd, ["stash", "push", "--include-untracked", "-m", stash_name], cwd)
+    prev_stash = _git_run(
+        git_cmd, ["rev-parse", "--verify", "refs/stash"], cwd
+    ).stdout.strip()
+    push = _git_run(
+        git_cmd, ["stash", "push", "--include-untracked", "-m", stash_name], cwd
+    )
     _print_nonempty(push.stdout)
     stash_probe = _git_run(git_cmd, ["rev-parse", "--verify", "refs/stash"], cwd)
     stash_ref = stash_probe.stdout.strip()
-    stash_created = stash_probe.returncode == 0 and bool(stash_ref) and stash_ref != prev_stash
+    stash_created = (
+        stash_probe.returncode == 0 and bool(stash_ref) and stash_ref != prev_stash
+    )
     if push.returncode != 0:
         if not stash_created:
             # No entry created: changes NOT saved — bail before touching HEAD.
             print("✗ Could not stash local changes — update aborted.")
             _print_first_line(push.stderr)
-            print("  Commit, stash, or clean up your local changes manually, then re-run `hermes update`.")
-            print("  (An index entry from `git add -N` is the usual cause of this error; `git add` the")
-            print("   paths it names, or `git reset` them, and the update will proceed.)")
-            raise subprocess.CalledProcessError(push.returncode, push.args, output=push.stdout, stderr=push.stderr)
+            print(
+                "  Commit, stash, or clean up your local changes manually, then re-run `hermes update`."
+            )
+            print(
+                "  (An index entry from `git add -N` is the usual cause of this error; `git add` the"
+            )
+            print(
+                "   paths it names, or `git reset` them, and the update will proceed.)"
+            )
+            raise subprocess.CalledProcessError(
+                push.returncode, push.args, output=push.stdout, stderr=push.stderr
+            )
         # Non-zero but entry created: push saved everything yet couldn't delete some untracked files
         # (e.g. root-owned dir). Not a failure — continue.
         _print_nonempty(push.stderr)
-        print("  ⚠ Some untracked files could not be removed from the working tree (permission denied).")
-        print("    They were still saved to the stash and were left in place — the update will continue.")
+        print(
+            "  ⚠ Some untracked files could not be removed from the working tree (permission denied)."
+        )
+        print(
+            "    They were still saved to the stash and were left in place — the update will continue."
+        )
         # A partially-failed push also skips cleanup of TRACKED modifications; they'd break the following
         # pull. Safe to reset: all is in the stash.
         _reset_hard(git_cmd, cwd)
     return stash_ref
 
 
-def _resolve_stash_selector(git_cmd: list[str], cwd: Path, stash_ref: str) -> Optional[str]:
+def _resolve_stash_selector(
+    git_cmd: list[str], cwd: Path, stash_ref: str
+) -> Optional[str]:
     """Selector for the stash entry whose commit is *stash_ref*, as the bare index ``N``
     (git accepts it wherever ``stash@{N}`` is valid). Never ``stash@{N}`` itself: on native
     Windows the MSYS runtime strips the braces from git.exe's argv, so ``stash@{0}`` reaches git
     as ``stash@0`` and the drop fails (#87542)."""
     from hermes_cli.update_cmd import _git_run
-    stash_list = _git_run(git_cmd, ["stash", "list", "--format=%gd %H"], cwd, check=True)
+
+    stash_list = _git_run(
+        git_cmd, ["stash", "list", "--format=%gd %H"], cwd, check=True
+    )
     for line in stash_list.stdout.splitlines():
         selector, _, commit = line.partition(" ")
         if commit.strip() == stash_ref:
@@ -150,6 +179,7 @@ def _warn_orphaned_update_autostashes(git_cmd: list[str], cwd: Path) -> int:
     entries with recovery/cleanup guidance.
     """
     from hermes_cli.update_cmd import _git_run
+
     try:
         stash_list = _git_run(git_cmd, ["stash", "list", "--format=%gd %s"], cwd)
         if stash_list.returncode != 0:
@@ -161,9 +191,13 @@ def _warn_orphaned_update_autostashes(git_cmd: list[str], cwd: Path) -> int:
             pos = subject.find(_AUTOSTASH_NAME_PREFIX)
             if pos < 0:
                 continue
-            stamp = subject[pos + len(_AUTOSTASH_NAME_PREFIX):][:15]  # "YYYYMMDD-HHMMSS"
+            stamp = subject[pos + len(_AUTOSTASH_NAME_PREFIX) :][
+                :15
+            ]  # "YYYYMMDD-HHMMSS"
             try:
-                stash_time = datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc)
+                stash_time = datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(
+                    tzinfo=timezone.utc
+                )
             except ValueError:
                 continue  # age unknown — leave it alone rather than guess
             if stash_time < cutoff:
@@ -180,7 +214,9 @@ def _warn_orphaned_update_autostashes(git_cmd: list[str], cwd: Path) -> int:
             print(f"    {selector}  ({_AUTOSTASH_NAME_PREFIX}{stamp})")
         print("  These hold local changes stashed by earlier updates and never")
         print("  restored. Review with: git stash show -p <entry>")
-        print("  Restore with: git stash apply <entry>   Discard with: git stash drop <entry>")
+        print(
+            "  Restore with: git stash apply <entry>   Discard with: git stash drop <entry>"
+        )
         return len(stale)
     except Exception as exc:
         logger.debug("Autostash age check failed: %s", exc)
@@ -192,6 +228,7 @@ def _record_stash_disposition(outcome: str, stash_ref: str, detail: str = "") ->
     to automation reading receipts instead of stdout (#115363: an update that ended with
     local changes parked in the stash reported a bare success with no trace of them)."""
     from hermes_cli.update_receipt import record_step
+
     record_step(
         "local_changes_stash",
         outcome != "parked",
@@ -199,13 +236,19 @@ def _record_stash_disposition(outcome: str, stash_ref: str, detail: str = "") ->
     )
 
 
-def _print_stash_cleanup_guidance(stash_ref: str, stash_selector: Optional[str] = None) -> None:
-    print("  Check `git status` first so you don't accidentally reapply the same change twice.")
+def _print_stash_cleanup_guidance(
+    stash_ref: str, stash_selector: Optional[str] = None
+) -> None:
+    print(
+        "  Check `git status` first so you don't accidentally reapply the same change twice."
+    )
     print("  Find the saved entry with: git stash list --format='%gd %H %s'")
     if stash_selector:
         print(f"  Remove it with: git stash drop {stash_selector}")
     else:
-        print(f"  Look for commit {stash_ref}, then drop it by index with: git stash drop <N>")
+        print(
+            f"  Look for commit {stash_ref}, then drop it by index with: git stash drop <N>"
+        )
 
 
 def _stash_apply_failed_only_on_existing_untracked(stderr: str) -> bool:
@@ -217,7 +260,10 @@ def _stash_apply_failed_only_on_existing_untracked(stderr: str) -> bool:
     """
     saw_untracked_error = False
     for ln in (ln.strip() for ln in (stderr or "").splitlines() if ln.strip()):
-        if "already exists, no checkout" in ln or "could not restore untracked files from stash" in ln:
+        if (
+            "already exists, no checkout" in ln
+            or "could not restore untracked files from stash" in ln
+        ):
             saw_untracked_error = True
         elif not ln.startswith(("warning:", "hint:")):
             return False
@@ -228,7 +274,9 @@ def _park_stashed_changes(stash_ref: str) -> None:
     """Leave a pre-update autostash parked (``--keep-stash``, the desktop updater's mode): local source
     edits must never be silently re-applied onto updated code; the entry stays in ``git stash``."""
     print()
-    print("ℹ️  Local changes were stashed before updating and were NOT re-applied (--keep-stash).")
+    print(
+        "ℹ️  Local changes were stashed before updating and were NOT re-applied (--keep-stash)."
+    )
     print(f"  Stash ref: {stash_ref}")
     print(f"  Restore manually with: git stash apply {stash_ref}")
     _record_stash_disposition("parked", stash_ref, "--keep-stash")
@@ -236,16 +284,23 @@ def _park_stashed_changes(stash_ref: str) -> None:
 
 def _git_untracked_paths(git_cmd: list[str], cwd: Path) -> set[str] | None:
     """Return untracked paths, or ``None`` when Git cannot enumerate them."""
-    paths = _git_paths_z(git_cmd, ["ls-files", "--others", "--exclude-standard", "-z"], cwd)
+    paths = _git_paths_z(
+        git_cmd, ["ls-files", "--others", "--exclude-standard", "-z"], cwd
+    )
     if paths is None:
-        print("  ⚠ Could not enumerate untracked files while validating the restored stash.")
+        print(
+            "  ⚠ Could not enumerate untracked files while validating the restored stash."
+        )
     return paths
 
 
 def _restored_python_paths(git_cmd: list[str], cwd: Path) -> tuple[str, ...] | None:
     """Restored ``.py`` paths changed from ``HEAD``; deliberately Python-only (entry scripts stay outside the health check)."""
     from hermes_cli.update_cmd import _git_untracked_paths
-    paths = _git_paths_z(git_cmd, ["diff", "--name-only", "-z", "HEAD", "--", "*.py"], cwd)
+
+    paths = _git_paths_z(
+        git_cmd, ["diff", "--name-only", "-z", "HEAD", "--", "*.py"], cwd
+    )
     if paths is None:
         print("  ⚠ Could not enumerate tracked Python files restored from the stash.")
         return None
@@ -257,11 +312,16 @@ def _restored_python_paths(git_cmd: list[str], cwd: Path) -> tuple[str, ...] | N
 
 
 def _reject_unsafe_stash_restore(
-    git_cmd: list[str], cwd: Path, stash_ref: str, preexisting_untracked: set[str], failing_target: str,
+    git_cmd: list[str],
+    cwd: Path,
+    stash_ref: str,
+    preexisting_untracked: set[str],
+    failing_target: str,
     detail: str | None,
 ) -> None:
     """Restore the clean updated tree, preserve the stash, and abort the update."""
     from hermes_cli.update_cmd import _git_untracked_paths
+
     print()
     print("✗ Restored local changes made the Hermes agent unexecutable.")
     print(f"  Health check failed: {failing_target}")
@@ -273,17 +333,33 @@ def _reject_unsafe_stash_restore(
         return result is not None and result.returncode == 0
 
     current_untracked = _git_untracked_paths(git_cmd, cwd)
-    restored_untracked = current_untracked - preexisting_untracked if current_untracked is not None else set()
+    restored_untracked = (
+        current_untracked - preexisting_untracked
+        if current_untracked is not None
+        else set()
+    )
     reset = _git_quiet(git_cmd, ["reset", "--hard", "HEAD"], cwd)
-    clean = _git_quiet(git_cmd, ["clean", "-fd", "--", *sorted(restored_untracked)], cwd) if restored_untracked else None
-    cleanup_ok = current_untracked is not None and _ok(reset) and (not restored_untracked or _ok(clean))
+    clean = (
+        _git_quiet(git_cmd, ["clean", "-fd", "--", *sorted(restored_untracked)], cwd)
+        if restored_untracked
+        else None
+    )
+    cleanup_ok = (
+        current_untracked is not None
+        and _ok(reset)
+        and (not restored_untracked or _ok(clean))
+    )
     if cleanup_ok:
         cleanup_ok = _ok(_git_quiet(git_cmd, ["diff", "--quiet", "HEAD", "--"], cwd))
     if cleanup_ok:
-        print("  The clean updated tree has been restored; the gateway was not restarted.")
+        print(
+            "  The clean updated tree has been restored; the gateway was not restarted."
+        )
     else:
         print("  ⚠ The clean updated tree could not be fully restored automatically.")
-        print("    Inspect `git status` and run `git reset --hard HEAD` before retrying.")
+        print(
+            "    Inspect `git status` and run `git reset --hard HEAD` before retrying."
+        )
     print("  Platform connectivity alone does not mean the agent can execute turns.")
     print(f"  Your local changes remain preserved in stash: {stash_ref}")
     print(f"  Inspect them with: git stash show --stat {stash_ref}")
@@ -297,7 +373,9 @@ def _confirm_restore(stash_ref: str, input_fn) -> bool:
     prompt_suffix = "[y/N]" if remote_prompt else "[Y/n]"
     print()
     print("⚠ Local changes were stashed before updating.")
-    print("  Restoring them may reapply local customizations onto the updated codebase.")
+    print(
+        "  Restoring them may reapply local customizations onto the updated codebase."
+    )
     print("  Review the result afterward if Hermes behaves unexpectedly.")
     print(f"Restore local changes now? {prompt_suffix}")
     if remote_prompt:
@@ -319,16 +397,23 @@ def _apply_stash(git_cmd: list[str], cwd: Path, stash_ref: str) -> bool:
     """``git stash apply``; False (tree reset, stash kept) on conflicts or any failure other than the
     undeletable-untracked class."""
     from hermes_cli.update_cmd import _git_run
+
     print("→ Restoring local changes...")
     restore = _git_run(git_cmd, ["stash", "apply", stash_ref], cwd)
-    unmerged = _git_run(git_cmd, ["diff", "--name-only", "--diff-filter=U"], cwd)  # conflicts can exist even on rc 0
+    unmerged = _git_run(
+        git_cmd, ["diff", "--name-only", "--diff-filter=U"], cwd
+    )  # conflicts can exist even on rc 0
     conflicted_files = unmerged.stdout.strip()
     if restore.returncode == 0 and not conflicted_files:
         return True
-    if not conflicted_files and _stash_apply_failed_only_on_existing_untracked(restore.stderr):
+    if not conflicted_files and _stash_apply_failed_only_on_existing_untracked(
+        restore.stderr
+    ):
         # Tracked changes applied; only undeletable-at-stash-time untracked files were refused. Their
         # content is untouched — treat as restored.
-        print("  ⚠ Some stashed untracked files already exist in the working tree and were kept as-is.")
+        print(
+            "  ⚠ Some stashed untracked files already exist in the working tree and were kept as-is."
+        )
         return True
     print("✗ Update pulled new code, but restoring local changes hit conflicts.")
     _print_nonempty(restore.stdout)
@@ -339,7 +424,9 @@ def _apply_stash(git_cmd: list[str], cwd: Path, stash_ref: str) -> bool:
             print(f"  • {f}")
     print("\nYour stashed changes are preserved — nothing is lost.")
     print(f"  Stash ref: {stash_ref}")
-    _reset_hard(git_cmd, cwd)  # conflict markers make hermes unrunnable; changes stay in the stash
+    _reset_hard(
+        git_cmd, cwd
+    )  # conflict markers make hermes unrunnable; changes stay in the stash
     print("Working tree reset to clean state.")
     print(f"Restore your changes later with: git stash apply {stash_ref}")
     _record_stash_disposition("parked", stash_ref, "restore hit conflicts")
@@ -348,15 +435,20 @@ def _apply_stash(git_cmd: list[str], cwd: Path, stash_ref: str) -> bool:
 
 def _drop_restored_stash(git_cmd: list[str], cwd: Path, stash_ref: str) -> None:
     from hermes_cli.update_cmd import _git_run
+
     stash_selector = _resolve_stash_selector(git_cmd, cwd, stash_ref)
     if stash_selector is None:
-        print("⚠ Local changes were restored, but Hermes couldn't find the stash entry to drop.")
+        print(
+            "⚠ Local changes were restored, but Hermes couldn't find the stash entry to drop."
+        )
         print(_STASH_LEFT_IN_PLACE)
         _print_stash_cleanup_guidance(stash_ref)
         return
     drop = _git_run(git_cmd, ["stash", "drop", stash_selector], cwd)
     if drop.returncode != 0:
-        print("⚠ Local changes were restored, but Hermes couldn't drop the saved stash entry.")
+        print(
+            "⚠ Local changes were restored, but Hermes couldn't drop the saved stash entry."
+        )
         _print_nonempty(drop.stdout)
         _print_nonempty(drop.stderr)
         print(_STASH_LEFT_IN_PLACE)
@@ -364,11 +456,19 @@ def _drop_restored_stash(git_cmd: list[str], cwd: Path, stash_ref: str) -> None:
 
 
 def _restore_stashed_changes(
-    git_cmd: list[str], cwd: Path, stash_ref: str, prompt_user: bool = False, input_fn=None,
+    git_cmd: list[str],
+    cwd: Path,
+    stash_ref: str,
+    prompt_user: bool = False,
+    input_fn=None,
 ) -> bool:
     from hermes_cli.update_cmd import (
-        _critical_module_import_failures, _git_untracked_paths, _restored_python_paths, _validate_python_files_syntax,
+        _critical_module_import_failures,
+        _git_untracked_paths,
+        _restored_python_paths,
+        _validate_python_files_syntax,
     )
+
     if prompt_user and not _confirm_restore(stash_ref, input_fn):
         _record_stash_disposition("parked", stash_ref, "restore declined")
         return False
@@ -378,20 +478,31 @@ def _restore_stashed_changes(
         print(f"  Restore manually with: git stash apply {stash_ref}")
         _record_stash_disposition("parked", stash_ref, "untracked baseline unknown")
         return False
-    clean_import_failures = _critical_module_import_failures(cwd, report_runtime_errors=True)
+    clean_import_failures = _critical_module_import_failures(
+        cwd, report_runtime_errors=True
+    )
     if not _apply_stash(git_cmd, cwd, stash_ref):
         return False  # disposition already recorded inside _apply_stash
 
     def reject(failing_target: str, detail) -> None:
-        _reject_unsafe_stash_restore(git_cmd, cwd, stash_ref, preexisting_untracked, failing_target, detail)
+        _reject_unsafe_stash_restore(
+            git_cmd, cwd, stash_ref, preexisting_untracked, failing_target, detail
+        )
 
     restored_python = _restored_python_paths(git_cmd, cwd)
     if restored_python is None:
-        reject("restored Python source discovery", "could not determine which restored Python files require validation")
-    syntax_ok, failing_path, syntax_error = _validate_python_files_syntax(cwd, restored_python)
+        reject(
+            "restored Python source discovery",
+            "could not determine which restored Python files require validation",
+        )
+    syntax_ok, failing_path, syntax_error = _validate_python_files_syntax(
+        cwd, restored_python
+    )
     if not syntax_ok:
         reject(failing_path or "restored Python source", syntax_error)
-    for module, error in _critical_module_import_failures(cwd, report_runtime_errors=True).items():
+    for module, error in _critical_module_import_failures(
+        cwd, report_runtime_errors=True
+    ).items():
         if clean_import_failures.get(module) != error:
             reject(f"agent import {module or 'unknown'}", error[1])
             break
@@ -409,6 +520,7 @@ def _discard_stashed_changes(git_cmd: list[str], cwd: Path, stash_ref: str) -> b
     Returns True if dropped, False on git failure (stash left in place).
     """
     from hermes_cli.update_cmd import _git_run
+
     stash_selector = _resolve_stash_selector(git_cmd, cwd, stash_ref)
     if stash_selector is None:
         print(
@@ -419,11 +531,15 @@ def _discard_stashed_changes(git_cmd: list[str], cwd: Path, stash_ref: str) -> b
         return False
     drop = _git_run(git_cmd, ["stash", "drop", stash_selector], cwd)
     if drop.returncode != 0:
-        print("⚠ Configured to discard local changes, but Hermes couldn't drop the saved stash entry.")
+        print(
+            "⚠ Configured to discard local changes, but Hermes couldn't drop the saved stash entry."
+        )
         _print_first_line(drop.stderr)
         _print_stash_cleanup_guidance(stash_ref, stash_selector)
         _record_stash_disposition("parked", stash_ref, "configured discard failed")
         return False
-    print("→ Discarded local source changes (updates.non_interactive_local_changes=discard).")
+    print(
+        "→ Discarded local source changes (updates.non_interactive_local_changes=discard)."
+    )
     _record_stash_disposition("discarded", stash_ref)
     return True
