@@ -1,7 +1,7 @@
 ---
 sidebar_position: 7
-title: "Hermes Docker Setup"
-description: "Running Hermes Agent in Docker and using Docker as a terminal backend"
+title: 'Hermes Docker Setup'
+description: 'Running Hermes Agent in Docker and using Docker as a terminal backend'
 ---
 
 # Hermes Docker Setup
@@ -15,11 +15,11 @@ This page covers option 1. The container stores all user data (config, API keys,
 
 ## Image channels and runtime ownership
 
-| Image tag | Meaning |
-|---|---|
-| `latest` / `stable` | The image accepted by the stable release gate. |
-| `main` | The development image published from main-branch builds. |
-| `X.Y.Z` | A versioned stable image. Use a digest for an exact deployment pin. |
+| Image tag           | Meaning                                                             |
+| ------------------- | ------------------------------------------------------------------- |
+| `latest` / `stable` | The image accepted by the stable release gate.                      |
+| `main`              | The development image published from main-branch builds.            |
+| `X.Y.Z`             | A versioned stable image. Use a digest for an exact deployment pin. |
 
 The workflow builds and tests amd64 and arm64 images. Stable publication uses
 the tested image archives rather than rebuilding them. Only the full release
@@ -93,6 +93,7 @@ Unattended gateway and cron sessions enable tool-loop hard stops by default thro
 tool_loop_guardrails:
   non_interactive_hard_stop_enabled: false
 ```
+
 :::
 
 Note: the API server is gated on `API_SERVER_ENABLED=true`. To expose it beyond `127.0.0.1` inside the container, also set `API_SERVER_HOST=0.0.0.0` and an `API_SERVER_KEY` (minimum 8 characters — generate one with `openssl rand -hex 32`). Example:
@@ -129,12 +130,12 @@ docker run -d \
 
 The dashboard is supervised by s6 — if it crashes, `s6-supervise` restarts it automatically after a short backoff. Dashboard stdout/stderr is forwarded to `docker logs <container>` (no prefix; the gateway's own output now lives in a per-profile s6-log file — see [Where the logs go](#where-the-logs-go) below — so the two streams don't clash).
 
-| Environment variable | Description | Default |
-|---------------------|-------------|---------|
-| `HERMES_DASHBOARD` | Set to `1` (or `true` / `yes`) to enable the supervised dashboard service | *(unset — service is registered but stays down)* |
-| `HERMES_DASHBOARD_HOST` | Bind address for the dashboard HTTP server | `0.0.0.0` |
-| `HERMES_DASHBOARD_PORT` | Port for the dashboard HTTP server | `9119` |
-| `HERMES_DASHBOARD_INSECURE` | **Deprecated / no-op.** Formerly bypassed the auth gate; as of the June 2026 hardening it no longer disables authentication. A non-loopback bind always requires an auth provider | *(ignored — configure a provider instead)* |
+| Environment variable        | Description                                                                                                                                                                       | Default                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `HERMES_DASHBOARD`          | Set to `1` (or `true` / `yes`) to enable the supervised dashboard service                                                                                                         | _(unset — service is registered but stays down)_ |
+| `HERMES_DASHBOARD_HOST`     | Bind address for the dashboard HTTP server                                                                                                                                        | `0.0.0.0`                                        |
+| `HERMES_DASHBOARD_PORT`     | Port for the dashboard HTTP server                                                                                                                                                | `9119`                                           |
+| `HERMES_DASHBOARD_INSECURE` | **Deprecated / no-op.** Formerly bypassed the auth gate; as of the June 2026 hardening it no longer disables authentication. A non-loopback bind always requires an auth provider | _(ignored — configure a provider instead)_       |
 
 The dashboard inside the container defaults to binding `0.0.0.0` — without it, the published `-p 9119:9119` port would not be reachable from the host. To restrict the bind to container loopback (for sidecar / reverse-proxy setups), set `HERMES_DASHBOARD_HOST=127.0.0.1`.
 
@@ -158,9 +159,9 @@ proxy network, in the mounted `config.yaml`:
 
 ```yaml
 dashboard:
-  public_url: "https://dashboard.example.com"
+  public_url: 'https://dashboard.example.com'
   trusted_proxies:
-    - "172.20.0.5"
+    - '172.20.0.5'
     # Or, if the proxy address is dynamic on a dedicated network:
     # - "172.20.0.0/24"
 ```
@@ -197,19 +198,19 @@ Or if you have already opened a terminal in your running container (via Docker D
 
 The `/opt/data` volume is the single source of truth for all Hermes state. It maps to your host's `~/.hermes/` directory and contains:
 
-| Path | Contents |
-|------|----------|
-| `.env` | API keys and secrets |
-| `config.yaml` | All Hermes configuration |
-| `SOUL.md` | Agent personality/identity |
-| `sessions/` | Conversation history |
-| `memories/` | Persistent memory store |
-| `skills/` | Installed skills |
-| `home/` | Per-profile HOME for Hermes tool subprocesses (`git`, `ssh`, `gh`, `npm`, and skill CLIs) |
-| `cron/` | Scheduled job definitions |
-| `hooks/` | Event hooks |
-| `logs/` | Runtime logs |
-| `skins/` | Custom CLI skins |
+| Path          | Contents                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `.env`        | API keys and secrets                                                                      |
+| `config.yaml` | All Hermes configuration                                                                  |
+| `SOUL.md`     | Agent personality/identity                                                                |
+| `sessions/`   | Conversation history                                                                      |
+| `memories/`   | Persistent memory store                                                                   |
+| `skills/`     | Installed skills                                                                          |
+| `home/`       | Per-profile HOME for Hermes tool subprocesses (`git`, `ssh`, `gh`, `npm`, and skill CLIs) |
+| `cron/`       | Scheduled job definitions                                                                 |
+| `hooks/`      | Event hooks                                                                               |
+| `logs/`       | Runtime logs                                                                              |
+| `skins/`      | Custom CLI skins                                                                          |
 
 ### Filesystem requirements for `state.db` in containers
 
@@ -277,9 +278,9 @@ Under the hood, `hermes gateway start/stop/restart` inside the container is inte
 
 Two different surfaces reach a profile's gateway from outside, and they behave differently — don't conflate them:
 
-**Hermes Desktop (and the web dashboard).** The Desktop app's **Remote Gateway** connection talks to a `hermes dashboard` backend (default **port 9119**, enabled by `HERMES_DASHBOARD=1`) — *not* the OpenAI API server. One dashboard backend serves **every** co-located profile: the app's profile switcher sends the target profile with each request and the backend opens that profile's `HERMES_HOME` on disk. So you do **not** need a second port — or a second connection — per profile for Desktop; one `:9119` connection covers them all through the switcher.
+**Hermes Desktop (and the web dashboard).** The Desktop app's **Remote Gateway** connection talks to a `hermes dashboard` backend (default **port 9119**, enabled by `HERMES_DASHBOARD=1`) — _not_ the OpenAI API server. One dashboard backend serves **every** co-located profile: the app's profile switcher sends the target profile with each request and the backend opens that profile's `HERMES_HOME` on disk. So you do **not** need a second port — or a second connection — per profile for Desktop; one `:9119` connection covers them all through the switcher.
 
-**OpenAI-compatible API clients (Open WebUI, LobeChat, `/v1/...`).** These talk to each profile's **API server**, which binds **port 8642 for every profile** (resolved from `API_SERVER_PORT` / `platforms.api_server.extra.port` — there is no auto-allocation and no `config.yaml`/`gateway.port` key). If you want a client to reach a *specific* second profile, give that profile a distinct `API_SERVER_PORT` in **its own** `.env`, otherwise its gateway tries to bind 8642 too and conflicts with the default profile:
+**OpenAI-compatible API clients (Open WebUI, LobeChat, `/v1/...`).** These talk to each profile's **API server**, which binds **port 8642 for every profile** (resolved from `API_SERVER_PORT` / `platforms.api_server.extra.port` — there is no auto-allocation and no `config.yaml`/`gateway.port` key). If you want a client to reach a _specific_ second profile, give that profile a distinct `API_SERVER_PORT` in **its own** `.env`, otherwise its gateway tries to bind 8642 too and conflicts with the default profile:
 
 ```sh
 # Create the profile (registers its gateway-<name> s6 slot)
@@ -300,14 +301,14 @@ Keep `API_SERVER_PORT` in each profile's **own** `.env`, never in the container-
 
 Before the s6 migration, "one container per profile" was the recommended pattern because there was no in-container supervisor to manage multiple gateways. With s6 as PID 1, that's no longer necessary, and the single-container layout is simpler in almost every dimension:
 
-| | One container, many profiles | One container per profile |
-|---|---|---|
-| Disk overhead | One image, one bundled venv, one Playwright cache | N images / N caches |
-| Memory overhead | Shared Python interpreter cache, shared node_modules | Duplicated per container |
-| Profile creation | `docker exec ... hermes profile create <name>` (seconds) | New `docker run` invocation + port allocation + bind-mount config |
-| Per-profile crash recovery | `s6-supervise` auto-restart | Docker's `--restart unless-stopped` (slower, kills sibling work) |
-| Logs | Per-profile rotated file via `s6-log`, plus container-boot audit log | `docker logs <name>` per container — no built-in rotation |
-| Backup | One `~/.hermes` directory | N directories to coordinate |
+|                            | One container, many profiles                                         | One container per profile                                         |
+| -------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Disk overhead              | One image, one bundled venv, one Playwright cache                    | N images / N caches                                               |
+| Memory overhead            | Shared Python interpreter cache, shared node_modules                 | Duplicated per container                                          |
+| Profile creation           | `docker exec ... hermes profile create <name>` (seconds)             | New `docker run` invocation + port allocation + bind-mount config |
+| Per-profile crash recovery | `s6-supervise` auto-restart                                          | Docker's `--restart unless-stopped` (slower, kills sibling work)  |
+| Logs                       | Per-profile rotated file via `s6-log`, plus container-boot audit log | `docker logs <name>` per container — no built-in rotation         |
+| Backup                     | One `~/.hermes` directory                                            | N directories to coordinate                                       |
 
 The default profile (`default`) is always registered on first boot, so a fresh container ships with one supervised gateway out of the box. Additional profiles are pure runtime adds.
 
@@ -330,7 +331,7 @@ services:
     restart: unless-stopped
     command: gateway run
     ports:
-      - "8642:8642"
+      - '8642:8642'
     volumes:
       - ~/.hermes-work:/opt/data
 
@@ -340,7 +341,7 @@ services:
     restart: unless-stopped
     command: gateway run
     ports:
-      - "8643:8642"
+      - '8643:8642'
     volumes:
       - ~/.hermes-personal:/opt/data
 ```
@@ -351,12 +352,12 @@ The warning from [Persistent volumes](#persistent-volumes) still applies: never 
 
 The s6 container has four distinct log surfaces, and "why isn't my gateway showing anything in `docker logs`" is a common surprise. Cheatsheet:
 
-| Source | Where it lands | How to read it |
-|---|---|---|
-| **Per-profile gateway** (`hermes gateway run` and per-profile gateways under s6) | Tee'd to two places: `docker logs <container>` (real time, no extra prefix) **and** `${HERMES_HOME}/logs/gateways/<profile>/current` (rotated, ISO-8601 timestamped, 10 archives × 1 MB each) | `docker logs -f hermes` or `tail -F ~/.hermes/logs/gateways/default/current` on the host |
-| **Dashboard** (when `HERMES_DASHBOARD=1`) | `docker logs <container>` (no prefix) | `docker logs -f hermes` — interleaved with gateway lines |
-| **Boot reconciler** (records which profile gateways were restored on each container start) | `${HERMES_HOME}/logs/container-boot.log` (append-only audit log) | `tail -F ~/.hermes/logs/container-boot.log` |
-| **Generic Hermes logs** (`agent.log`, `errors.log`) | `${HERMES_HOME}/logs/` (profile-aware) | `docker exec hermes hermes logs --follow [--level WARNING] [--session <id>]` |
+| Source                                                                                     | Where it lands                                                                                                                                                                                | How to read it                                                                           |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **Per-profile gateway** (`hermes gateway run` and per-profile gateways under s6)           | Tee'd to two places: `docker logs <container>` (real time, no extra prefix) **and** `${HERMES_HOME}/logs/gateways/<profile>/current` (rotated, ISO-8601 timestamped, 10 archives × 1 MB each) | `docker logs -f hermes` or `tail -F ~/.hermes/logs/gateways/default/current` on the host |
+| **Dashboard** (when `HERMES_DASHBOARD=1`)                                                  | `docker logs <container>` (no prefix)                                                                                                                                                         | `docker logs -f hermes` — interleaved with gateway lines                                 |
+| **Boot reconciler** (records which profile gateways were restored on each container start) | `${HERMES_HOME}/logs/container-boot.log` (append-only audit log)                                                                                                                              | `tail -F ~/.hermes/logs/container-boot.log`                                              |
+| **Generic Hermes logs** (`agent.log`, `errors.log`)                                        | `${HERMES_HOME}/logs/` (profile-aware)                                                                                                                                                        | `docker exec hermes hermes logs --follow [--level WARNING] [--session <id>]`             |
 
 Two practical consequences worth knowing:
 
@@ -393,8 +394,8 @@ services:
     restart: unless-stopped
     command: gateway run
     ports:
-      - "8642:8642"   # gateway API
-      - "9119:9119"   # dashboard (only reached when HERMES_DASHBOARD=1)
+      - '8642:8642' # gateway API
+      - '9119:9119' # dashboard (only reached when HERMES_DASHBOARD=1)
     volumes:
       - ~/.hermes:/opt/data
     environment:
@@ -407,7 +408,7 @@ services:
       resources:
         limits:
           memory: 4G
-          cpus: "2.0"
+          cpus: '2.0'
 ```
 
 Start with `docker compose up -d` and view logs with `docker compose logs -f`. The supervised gateway's stdout is also tee'd to `${HERMES_HOME}/logs/gateways/<profile>/current` on the volume — see [Where the logs go](#where-the-logs-go) for the full routing map.
@@ -496,11 +497,11 @@ docker exec hermes /opt/hermes/.venv/bin/python -c "import sounddevice as sd; pr
 
 The Hermes container needs moderate resources. Recommended minimums:
 
-| Resource | Minimum | Recommended |
-|----------|---------|-------------|
-| Memory | 1 GB | 2–4 GB |
-| CPU | 1 core | 2 cores |
-| Disk (data volume) | 500 MB | 2+ GB (grows with sessions/skills) |
+| Resource           | Minimum | Recommended                        |
+| ------------------ | ------- | ---------------------------------- |
+| Memory             | 1 GB    | 2–4 GB                             |
+| CPU                | 1 core  | 2 cores                            |
+| Disk (data volume) | 500 MB  | 2+ GB (grows with sessions/skills) |
 
 Browser automation (Playwright/Chromium) is the most memory-hungry feature. If you don't need browser tools, 1 GB is sufficient. With browser tools active, allocate at least 2 GB.
 
@@ -518,7 +519,6 @@ docker run -d \
 ## What the Dockerfile does
 
 The image uses Debian 13.4 and includes:
-
 
 - A Python 3.14 environment synchronized from the committed `uv.lock`, followed
   by a no-dependency editable install of Hermes.
@@ -559,6 +559,7 @@ the image to update the application.
 The container's `ENTRYPOINT` is a small dispatcher (`docker/entrypoint-dispatch.sh`). When the container owns PID 1 (normal Docker / Podman), it exec's s6-overlay's `/init` and you get the full supervision tree described below. When a platform wraps the image entrypoint under its own PID-1 init (Fly.io Machines, `docker run --init`, some Nomad/Kubernetes setups), `/init` would abort with `s6-overlay-suexec: fatal: can only run as pid 1` — so the dispatcher instead runs the stage2 bootstrap directly and exec's the main wrapper without s6. On that fallback path the requested command still runs, but supervised services (dashboard, per-profile gateways) are unavailable.
 
 On the PID-1 path, `/init`:
+
 1. Runs `/etc/cont-init.d/01-hermes-setup` (= `docker/stage2-hook.sh`) as root: optional UID/GID remap, fixes volume ownership, seeds `.env` / `config.yaml` / `SOUL.md` on first boot, runs non-interactive config-schema migrations unless `HERMES_SKIP_CONFIG_MIGRATION=1`, syncs bundled skills.
 2. Runs `/etc/cont-init.d/02-reconcile-profiles` (= `hermes_cli.container_boot`): walks `$HERMES_HOME/profiles/<name>/`, recreates the per-profile gateway s6 service slot under `/run/service/gateway-<profile>/`, and auto-starts only those whose last recorded state was `running` (see [Per-profile gateway supervision](#per-profile-gateway-supervision)).
 3. Starts the static `main-hermes` and `dashboard` s6-rc services.
@@ -566,7 +567,7 @@ On the PID-1 path, `/init`:
    - no args → `hermes` (the default)
    - first arg is an executable on PATH (e.g. `sleep`, `bash`) → exec it directly
    - anything else → `hermes <args>` (subcommand passthrough)
-   The container exits when this main program exits, with its exit code.
+     The container exits when this main program exits, with its exit code.
 
 :::warning Breaking change vs. pre-s6 images
 The container ENTRYPOINT is now the `entrypoint-dispatch.sh` dispatcher (which delegates to s6-overlay's `/init` under PID 1), not `/usr/bin/tini`. All five documented `docker run` invocation patterns (no args, `chat -q "…"`, `sleep infinity`, `bash`, `--tui`) behave identically to the tini-based image. If you have a downstream wrapper that depended on tini-specific signal behavior or hard-coded `/usr/bin/tini --` invocation, pin to the previous image tag.
@@ -585,9 +586,9 @@ If you must override the entrypoint, add Docker's init as PID 1 so orphans are r
 services:
   hermes-dashboard:
     image: nousresearch/hermes-agent:latest
-    init: true                                      # docker-init becomes PID 1 and reaps orphans
-    entrypoint: ["/opt/hermes/.venv/bin/hermes"]
-    command: ["dashboard", "--host", "0.0.0.0", "--port", "9119", "--no-open", "--skip-build"]
+    init: true # docker-init becomes PID 1 and reaps orphans
+    entrypoint: ['/opt/hermes/.venv/bin/hermes']
+    command: ['dashboard', '--host', '0.0.0.0', '--port', '9119', '--no-open', '--skip-build']
 ```
 
 (`docker run --init …` is the equivalent flag.) This fixes the zombie accumulation only — with `/init` out of the chain, the s6 supervision tree is still gone: the dashboard, `hermes gateway run` and per-profile gateways are unsupervised, exactly as the dispatcher's own non-PID-1 warning says. Keep the default `ENTRYPOINT` whenever you can.
@@ -712,7 +713,7 @@ services:
     restart: unless-stopped
     command: gateway run
     ports:
-      - "8642:8642"
+      - '8642:8642'
     volumes:
       - ~/.hermes:/opt/data
     networks:
@@ -755,7 +756,7 @@ services:
       --host 0.0.0.0
       --port 8000
     ports:
-      - "8000:8000"
+      - '8000:8000'
     networks:
       - hermes-net
     deploy:
@@ -770,7 +771,7 @@ services:
     restart: unless-stopped
     command: gateway run
     ports:
-      - "8642:8642"
+      - '8642:8642'
     volumes:
       - ~/.hermes:/opt/data
     networks:
@@ -788,15 +789,16 @@ model:
   provider: custom
   model: my-model
   base_url: http://vllm:8000/v1
-  api_key: "none"
+  api_key: 'none'
 ```
 
 :::tip Key points
+
 - Use the **container name** (`vllm`) as the hostname — not `localhost` or `127.0.0.1`, which refer to the Hermes container itself.
 - The `model` value must match the `--served-model-name` you passed to vLLM.
 - Set `api_key` to any non-empty string (vLLM requires the header but doesn't validate it by default).
 - Do **not** include a trailing slash in `base_url`.
-:::
+  :::
 
 ### Standalone Docker run (no Compose)
 
@@ -818,7 +820,7 @@ model:
   provider: custom
   model: my-model
   base_url: http://host.docker.internal:8000/v1
-  api_key: "none"
+  api_key: 'none'
 ```
 
 **Linux (host networking):**
@@ -837,7 +839,7 @@ model:
   provider: custom
   model: my-model
   base_url: http://127.0.0.1:8000/v1
-  api_key: "none"
+  api_key: 'none'
 ```
 
 :::warning With `--network host`, the `-p` flag is ignored — all container ports are directly exposed on the host.
@@ -866,7 +868,7 @@ model:
   provider: custom
   model: llama3
   base_url: http://ollama:11434/v1
-  api_key: "none"
+  api_key: 'none'
 ```
 
 ## Troubleshooting
@@ -874,6 +876,7 @@ model:
 ### Container exits immediately
 
 Check logs: `docker logs hermes`. Common causes:
+
 - Missing or invalid `.env` file — run interactively first to complete setup
 - Port conflicts if running with exposed ports
 
