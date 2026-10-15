@@ -36,3 +36,9 @@ def test_unknown_engine_is_refused_rather_than_written(config_home):
 
     assert answer["error"]["code"] == 4002
     assert not config_home.exists()
+
+
+def test_grok_realtime_engine_is_accepted_and_persisted(config_home):
+    result = _set("grok-realtime")
+    assert result["result"] == {"key": "voice.voice_chat_mode", "value": "grok-realtime"}
+    assert yaml.safe_load(config_home.read_text())["voice"]["voice_chat_mode"] == "grok-realtime"
