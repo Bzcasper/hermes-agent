@@ -11,8 +11,28 @@
  * Electron; ``main.ts`` imports both helpers.
  */
 
-/** True only for strings that parse as absolute http(s) URLs. */
+/**
+ * Only public, bounded HTTP(S) URLs may enter the background title fetcher.
+ * Desktop link previews consume untrusted text; a syntactically valid
+ * docker-internal URL or one containing pasted environment assignments must
+ * never be sent to curl or the hidden Electron window.
+ *
+ * This does NOT prevent the user from opening local links deliberately. It
+ * only disables automatic title-network-fetching for those links.
+ */
 export function isFetchableHttpUrl(raw: string): boolean {
+  if (typeof raw !== 'string' || !raw || raw.length > 2048) {
+    return false
+  }
+
+  // URL() normalizes away some raw whitespace; inspect it before parsing.
+  if (
+    [...raw].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) ||
+    /\\[nr]/i.test(raw)
+  ) {
+    return false
+  }
+
   let url: URL
 
   try {
@@ -21,7 +41,35 @@ export function isFetchableHttpUrl(raw: string): boolean {
     return false
   }
 
-  return url.protocol === 'http:' || url.protocol === 'https:'
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    !url.hostname ||
+    url.username ||
+    url.password
+  ) {
+    return false
+  }
+
+  const hostname = url.hostname.toLowerCase()
+
+  // Bare Docker/host-service names, loopback, local networks, and literal IPs
+  // are not publicly fetchable preview targets.
+  if (
+    !hostname.includes('.') ||
+    hostname.startsWith('[') ||
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) ||
+    /\.(?:localhost|local|internal|test)$/.test(hostname)
+  ) {
+    return false
+  }
+
+  // Pasted runtime environment output can accidentally become a *valid* URL
+  // with a giant path. Never send those strings through a network preview.
+  if (/N8N_[A-Z0-9_]+=/i.test(url.href) || /%0[ad]/i.test(url.href)) {
+    return false
+  }
+
+  return true
 }
 
 /**

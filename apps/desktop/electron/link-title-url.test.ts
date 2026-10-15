@@ -22,6 +22,24 @@ describe('isFetchableHttpUrl', () => {
     assert.equal(isFetchableHttpUrl('@url:https://example.com'), false)
   })
 
+  test('rejects Docker-internal hosts and pasted n8n environment data', () => {
+    assert.equal(isFetchableHttpUrl('http://searxng:8080/'), false)
+    assert.equal(isFetchableHttpUrl('http://sandbox-api:8080/'), false)
+    assert.equal(
+      isFetchableHttpUrl(
+        'http://searxng:8080/nN8N_INSTANCE_AI_SANDBOX_ENABLED=true/nN8N_AI_ENABLED=true'
+      ),
+      false
+    )
+    assert.equal(isFetchableHttpUrl('http://127.0.0.1:11434/api/tags'), false)
+    assert.equal(isFetchableHttpUrl('http://service.local/admin'), false)
+    assert.equal(isFetchableHttpUrl('https://example.com/docs?x=N8N_AI_ENABLED=true'), false)
+    assert.equal(isFetchableHttpUrl('https://example.com/docs?next=%0Apassword'), false)
+    assert.equal(isFetchableHttpUrl('https://example.com/' + 'x'.repeat(3000)), false)
+    assert.equal(isFetchableHttpUrl('https://example.com/\ntext'), false)
+    assert.equal(isFetchableHttpUrl('https://example.com/docs?tab=1'), true)
+  })
+
   test('rejects non-http schemes, placeholders, and garbage', () => {
     assert.equal(isFetchableHttpUrl('file:///etc/passwd'), false)
     assert.equal(isFetchableHttpUrl('mailto:user@example.com'), false)
