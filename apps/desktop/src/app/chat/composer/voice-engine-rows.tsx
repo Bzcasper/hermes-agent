@@ -38,7 +38,7 @@ export function VoiceEngineRows({ disabled }: { disabled: boolean }) {
       <DropdownMenuLabel>{c.voiceEngine}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         onValueChange={value => {
-          if (value !== 'chained' && value !== 'gpt-live') {
+          if (value !== 'chained' && value !== 'gpt-live' && value !== 'grok-realtime') {
             return
           }
 
@@ -50,13 +50,22 @@ export function VoiceEngineRows({ disabled }: { disabled: boolean }) {
         <DropdownMenuRadioItem className={dropdownMenuRow} disabled={disabled} value="chained">
           {c.voiceEngineChained}
         </DropdownMenuRadioItem>
-        <DropdownMenuRadioItem className={dropdownMenuRow} disabled={disabled || !liveAvailable} value="gpt-live">
+        <DropdownMenuRadioItem className={dropdownMenuRow} disabled={disabled || (status.mode === 'gpt-live' && !liveAvailable)} value="gpt-live">
           <span className="flex min-w-0 flex-col">
             <span>{c.voiceEngineLive}</span>
             {liveAvailable ? null : (
               <span className="text-muted-foreground truncate text-xs">
                 {status.reason ?? c.voiceEngineLiveNeedsKey}
               </span>
+            )}
+          </span>
+        </DropdownMenuRadioItem>
+        <DropdownMenuRadioItem className={dropdownMenuRow}
+          disabled={disabled || (status.mode === 'grok-realtime' && !liveAvailable)} value="grok-realtime">
+          <span className="flex min-w-0 flex-col">
+            <span>Grok Realtime (Hermes)</span>
+            {status.mode === 'grok-realtime' && !liveAvailable && (
+              <span className="text-muted-foreground truncate text-xs">{status.reason}</span>
             )}
           </span>
         </DropdownMenuRadioItem>
@@ -74,7 +83,7 @@ export function useVoiceEngineName(): null | string {
     return null
   }
 
-  return selectedVoiceChatMode(status) === 'gpt-live'
+  return selectedVoiceChatMode(status) === 'grok-realtime' ? 'Grok Realtime' : selectedVoiceChatMode(status) === 'gpt-live'
     ? t.composer.voiceEngineLiveShort
     : t.composer.voiceEngineChainedShort
 }

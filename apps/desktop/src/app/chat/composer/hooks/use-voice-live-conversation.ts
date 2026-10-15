@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useI18n } from '@/i18n'
 import { sanitizeTextForSpeech } from '@/lib/speech-text'
+import { GrokRealtimeSession } from '@/lib/voice-grok-realtime'
 import { type LiveHistoryMessage, type LiveTranscriptFragment, VoiceLiveSession } from '@/lib/voice-live'
 import { isVoiceStopCommand } from '@/lib/voice-stop-word'
 import { notify, notifyError } from '@/store/notifications'
+import { $voiceLiveStatus } from '@/store/voice-live'
 
 import { useComposerScope } from '../scope'
 
@@ -122,7 +124,7 @@ export function useVoiceLiveConversation({
   // Mirrors delegationRef for the reply-drive effect: a new delegation must
   // restart the feed loop, and a ref write alone does not re-render.
   const [activeDelegation, setActiveDelegation] = useState<null | string>(null)
-  const sessionRef = useRef<null | VoiceLiveSession>(null)
+  const sessionRef = useRef<null | VoiceLiveSession | GrokRealtimeSession>(null)
   // The scope's session owner (a Bot's own connection + profile) picks the
   // GPT-Live backend and voice; a ref keeps the long-lived start closures
   // reading the current value.
@@ -246,7 +248,9 @@ export function useVoiceLiveConversation({
       return
     }
 
-    const session = new VoiceLiveSession(
+    const VoiceEngine = $voiceLiveStatus.get()?.mode === 'grok-realtime' ? GrokRealtimeSession : VoiceLiveSession
+
+    const session = new VoiceEngine(
       {
         // The voice model answers a bare "stop" itself (it just goes quiet) and
         // never delegates it, so the spoken stop phrase is judged on the user

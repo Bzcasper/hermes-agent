@@ -31,6 +31,7 @@ from typing import Any, Dict, Optional
 logger = logging.getLogger(__name__)
 
 GPT_LIVE_MODE = "gpt-live"
+GROK_REALTIME_MODE = "grok-realtime"
 CHAINED_MODE = "chained"
 DEFAULT_LIVE_MODEL = "gpt-live-1"
 DEFAULT_LIVE_VOICE = "marin"
@@ -108,6 +109,8 @@ def voice_chat_mode(voice: Optional[dict[str, Any]] = None) -> str:
     """``chained`` (default) or ``gpt-live``. Accepts the underscore spelling too."""
     raw = (voice if voice is not None else _voice_section()).get("voice_chat_mode")
     mode = str(raw or CHAINED_MODE).strip().lower().replace("_", "-")
+    if mode in {GROK_REALTIME_MODE, "grok", "grok-live"}:
+        return GROK_REALTIME_MODE
     return GPT_LIVE_MODE if mode in {GPT_LIVE_MODE, "gptlive", "live"} else CHAINED_MODE
 
 
@@ -134,6 +137,23 @@ def resolve_gpt_live_status() -> dict[str, Any]:
     voice = _voice_section()
     mode = voice_chat_mode(voice)
     live = _live_section(voice)
+    if mode == GROK_REALTIME_MODE:
+        import socket
+        try:
+            # Only the gateway-host bridge is probed; browser stays keyless.
+            with socket.create_connection(("127.0.0.1", 8004), timeout=1.5):
+                bridge_ready = True
+        except OSError:
+            bridge_ready = False
+        grok = voice.get("grok_realtime") or {}
+        if not isinstance(grok, dict):
+            grok = {}
+        return {
+            "mode": mode, "available": bridge_ready,
+            "reason": None if bridge_ready else "Grok2API realtime relay offline",
+            "model": str(grok.get("model") or "grok-voice-latest"),
+            "voice": str(grok.get("voice") or "eve"),
+        }
     api_key, _base = _resolve_credentials(live)
     return {
         "mode": mode,

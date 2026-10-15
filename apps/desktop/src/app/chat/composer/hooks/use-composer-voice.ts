@@ -243,7 +243,16 @@ export function useComposerVoice({
     busy,
     consumePendingResponse,
     enabled: voiceConversationActive && liveEngineActive,
-    onFatalError: () => setVoiceConversationActive(false),
+    onFatalError: () => {
+      // Keep the hands-free chat working when the Grok realtime account
+      // pool temporarily exhausts voice quota. The next conversation still
+      // tries realtime first once its quota recovers.
+      if ($voiceLiveStatus.get()?.mode === 'grok-realtime') {
+        setLiveEngineActive(false)
+      } else {
+        setVoiceConversationActive(false)
+      }
+    },
     onInterrupt,
     onStopWord: () => setVoiceConversationActive(false),
     onSubmit: submitLiveDelegation,
@@ -261,7 +270,7 @@ export function useComposerVoice({
     const status = $voiceLiveStatus.get()
     let live = false
 
-    if (selectedVoiceChatMode(status) === 'gpt-live') {
+    if (selectedVoiceChatMode(status) !== 'chained') {
       if (status?.available) {
         live = true
       } else {
