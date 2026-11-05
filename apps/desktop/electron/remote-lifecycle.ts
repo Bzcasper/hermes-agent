@@ -1255,13 +1255,13 @@ async function scrapeReadyPort(ssh, logPath, { timeoutMs = resolveReadyTimeoutMs
       tail = ''
     }
 
+    const cause = remoteProfileMissingError(tail)
+
+    if (cause) {
+      throw cause
+    }
+
     if (isAlive && !(await isAlive())) {
-      const cause = remoteProfileMissingError(tail)
-
-      if (cause) {
-        throw cause
-      }
-
       const err: any = new Error('Remote dashboard process exited before announcing its port.')
       err.kind = 'spawn-failed'
       throw err

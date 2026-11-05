@@ -16,7 +16,8 @@
  *    a signature-confirmed GPU/renderer breakpoint death, or TWO consecutive
  *    mid-boot aborts (a single abort can be a task-manager kill or power
  *    loss; the reported failure mode is a deterministic 100% crash loop).
- *    On Linux (#121954) the evidence signal is the GPU child dying with
+ *    Linux boot aborts alone never engage this fallback (#131055). Its
+ *    evidence signal (#121954) is the GPU child dying with
  *    SIGTERM — Chromium's own "GPU process isn't usable. Goodbye." shutdown
  *    for a GPU process that never came up — which the host matrix pinned to
  *    the sandboxed GPU child (only `--no-sandbox` survives; `--disable-gpu`
@@ -30,8 +31,6 @@
  * 4. Windows-only extras (renderer crash-loop relaunch, ACL repair) stay
  *    win32-gated: Linux has no ACL model, and its renderer crash loops carry
  *    no sandbox-specific signature.
- *
- * Pure helpers stay injectable so tests never boot Electron or touch real ACLs.
  *
  * Pure helpers stay injectable so tests never boot Electron or touch real ACLs.
  */
@@ -204,8 +203,8 @@ export function decideWindowsSandboxLaunch(
 ): SandboxLaunchDecision {
   const appVersion = String(options.appVersion || '')
 
-  // The two-strike boot-abort ladder is platform-neutral (both win32 #38216
-  // and linux #121954); the platform-specific helpers gate themselves below.
+  // Windows retains the two-strike ladder. Linux requires an explicit
+  // no-sandbox launch or signature-confirmed GPU evidence (#131055).
   const launchPlatform = options.platform ?? process.platform
 
   if (launchPlatform !== 'win32' && launchPlatform !== 'linux') {
@@ -222,6 +221,14 @@ export function decideWindowsSandboxLaunch(
     const nextMarker: SandboxMarker = marker?.state === 'fallback' ? marker : { state: 'booting' }
 
     return { enable: true, reason: 'already-enabled', nextMarker }
+  }
+
+  // A boot abort does not identify a Linux sandbox fault. Applying
+  // --no-sandbox from main.ts is too late for Chromium's namespace setup and
+  // can itself create the /dev/shm ESRCH renderer loop (#131055). Recover old
+  // boot-loop markers, while preserving explicit flags and GPU signatures.
+  if (launchPlatform === 'linux' && (marker?.state === 'booting' || marker?.reason === 'boot-loop')) {
+    return { enable: false, reason: null, nextMarker: { state: 'booting' } }
   }
 
   if (marker?.state === 'fallback') {

@@ -67,6 +67,7 @@ export class GrokRealtimeSession {
   private nextPlayTime = 0
   private playing = new Set<AudioBufferSourceNode>()
   private closed = false
+  private cancelStartup: null | (() => void) = null
   private seq = 0
   private transcripts: LiveTranscriptFragment[] = []
   private assistantSpeech = ''
@@ -100,6 +101,10 @@ export class GrokRealtimeSession {
       audio: { autoGainControl: true, echoCancellation: true, noiseSuppression: true }
     })
 
+    if (this.closed) {
+      stream.getTracks().forEach(track => track.stop())
+      throw new Error('Grok realtime session closed during microphone startup')
+    }
     this.microphone = stream
 
     try {
@@ -121,18 +126,25 @@ export class GrokRealtimeSession {
       await new Promise<void>((resolve, reject) => {
         const timer = window.setTimeout(() => reject(new Error('Grok realtime handshake timed out')), 14000)
 
-        ws.onopen = () => { window.clearTimeout(timer); resolve() }
+        this.cancelStartup = () => {
+          window.clearTimeout(timer)
+          reject(new Error('Grok realtime session closed during startup'))
+        }
+        ws.onopen = () => { window.clearTimeout(timer); this.cancelStartup = null; resolve() }
 
-        ws.onerror = () => { window.clearTimeout(timer); reject(new Error('Grok realtime connection rejected (check upstream voice quota)')) }
+        ws.onerror = () => { window.clearTimeout(timer); this.cancelStartup = null; reject(new Error('Grok realtime connection failed')) }
 
         ws.onclose = event => {
-          if (this.closed) {return}
           window.clearTimeout(timer)
+          this.cancelStartup = null
+          reject(new Error('Grok realtime connection closed before opening'))
+          if (this.closed) {return}
 
           if (event.code !== 1000) {this.handlers.onError('Grok realtime session disconnected', true)}
           this.finish('connection_lost')
         }
       })
+      if (this.closed) {throw new Error('Grok realtime session closed during startup')}
       ws.onmessage = event => this.handleEvent(String(event.data))
       // A dedicated Grok voice session, with upstream speech recognition, while
       // Hermes remains the only reasoning/tool backend.
@@ -374,6 +386,8 @@ export class GrokRealtimeSession {
   private finish(reason: string): void {
     if (this.closed) {return}
     this.closed = true
+    this.cancelStartup?.()
+    this.cancelStartup = null
 
     if (this.transcriptTimer) {window.clearTimeout(this.transcriptTimer)}
     this.transcriptTimer = null

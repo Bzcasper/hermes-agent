@@ -366,71 +366,38 @@ test('buildNoSandboxRelaunchArgs appends a single --no-sandbox flag', () => {
   ])
 })
 
-// #121954: Linux hosts where the sandboxed GPU child cannot start crash-loop
-// 100% ("GPU process isn't usable. Goodbye."); only --no-sandbox reaches the
-// UI. Same two-strike sticky ladder as #38216, minus the Windows-only extras.
-test('linux boot-abort ladder engages --no-sandbox on the second consecutive abort (#121954)', () => {
-  const argv: string[] = []
-  const env = {}
-  const appVersion = '0.21.5'
+// A Linux boot abort alone does not identify a sandbox fault. A late
+// no-sandbox switch can itself cause the /dev/shm ESRCH renderer loop (#131055).
+test('linux boot aborts and old boot-loop markers preserve the sandbox', () => {
+  const markers = [
+    { state: 'booting' as const },
+    { state: 'booting' as const, bootAborts: 2 },
+    { state: 'booting' as const, reprobe: true },
+    { state: 'fallback' as const, reason: 'boot-loop' as const, version: '0.0.0' }
+  ]
 
-  const first = decideWindowsSandboxLaunch({
-    platform: 'linux',
-    marker: { state: 'booting' },
-    argv,
-    env,
-    appVersion
-  })
+  for (const marker of markers) {
+    const decision = decideWindowsSandboxLaunch({ platform: 'linux', marker, argv: [], env: {}, appVersion: '0.0.0' })
+    assert.equal(decision.enable, false)
+    assert.deepEqual(decision.nextMarker, { state: 'booting' })
+  }
+})
 
-  assert.equal(first.enable, false)
-  assert.deepEqual(first.nextMarker, { state: 'booting', bootAborts: 1 })
+test('linux explicit no-sandbox and signature-confirmed fallback remain supported', () => {
+  const marker = { state: 'fallback' as const, reason: 'gpu-breakpoint' as const, version: '0.0.0' }
+  const signature = decideWindowsSandboxLaunch({ platform: 'linux', marker, argv: [], env: {}, appVersion: '0.0.0' })
+  assert.equal(signature.enable, true)
+  assert.equal(signature.reason, 'sticky-fallback')
 
-  const second = decideWindowsSandboxLaunch({
-    platform: 'linux',
-    marker: first.nextMarker,
-    argv,
-    env,
-    appVersion
-  })
-
-  assert.equal(second.enable, true)
-  assert.equal(second.reason, 'boot-loop')
-  assert.equal(second.nextMarker.state, 'fallback')
-
-  // Sticky within the same app version...
-  const sticky = decideWindowsSandboxLaunch({
-    platform: 'linux',
-    marker: second.nextMarker,
-    argv,
-    env,
-    appVersion
-  })
-
-  assert.equal(sticky.enable, true)
-  assert.equal(sticky.reason, 'sticky-fallback')
-
-  // ...and an app update re-probes the sandbox once.
-  const reprobe = decideWindowsSandboxLaunch({
-    platform: 'linux',
-    marker: second.nextMarker,
-    argv,
-    env,
-    appVersion: '0.22.0'
-  })
-
-  assert.equal(reprobe.enable, false)
-  assert.deepEqual(reprobe.nextMarker, { state: 'booting', reprobe: true, bootAborts: 0 })
-
-  const reprobeFailed = decideWindowsSandboxLaunch({
-    platform: 'linux',
-    marker: reprobe.nextMarker,
-    argv,
-    env,
-    appVersion: '0.22.0'
-  })
-
-  assert.equal(reprobeFailed.enable, true)
-  assert.equal(reprobeFailed.reason, 'reprobe-failed')
+  for (const options of [{ argv: ['--no-sandbox'], env: {} }, { argv: [], env: { ELECTRON_DISABLE_SANDBOX: '1' } }]) {
+    const explicit = decideWindowsSandboxLaunch({
+      platform: 'linux',
+      marker: { state: 'fallback', reason: 'boot-loop', version: '0.0.0' },
+      ...options
+    })
+    assert.equal(explicit.enable, true)
+    assert.equal(explicit.reason, 'already-enabled')
+  }
 })
 
 test('linux GPU SIGTERM signature triggers the one-shot relaunch; other exits do not (#121954)', () => {

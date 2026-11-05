@@ -51,3 +51,25 @@ test('scrapeReadyPort keeps the generic spawn failure for other exits', async ()
     }
   )
 })
+
+// connect() intentionally omits wrapper liveness: the detached serve daemon
+// can outlive it. A terminal profile error must still fail on its first poll.
+test('scrapeReadyPort reports a missing profile without a liveness callback', async () => {
+  let polls = 0
+  const ssh = {
+    async exec() {
+      polls += 1
+      return "Error: Profile 'retired' does not exist. Create it with: hermes profile create retired\n"
+    }
+  }
+
+  await assert.rejects(
+    () => scrapeReadyPort(ssh, spawnLogPath(OWNERSHIP_ID, SPAWN_NONCE), { timeoutMs: 50 }),
+    (err: any) => {
+      assert.equal(err.kind, 'remote-profile-missing')
+      assert.equal(err.profile, 'retired')
+      return true
+    }
+  )
+  assert.equal(polls, 1)
+})

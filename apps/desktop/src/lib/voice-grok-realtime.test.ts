@@ -17,6 +17,7 @@ const handlers = () => ({
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('Hermes Grok realtime transport', () => {
@@ -124,5 +125,104 @@ describe('Hermes Grok realtime transport', () => {
     internal.handleEvent(JSON.stringify({ type: 'response.created' }))
 
     expect(JSON.parse(sent[0])).toEqual({ type: 'response.cancel' })
+  })
+})
+
+
+describe('Grok realtime socket startup', () => {
+  function audioAndSocket() {
+    const stop = vi.fn()
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn(), gain: { value: 0 }, onaudioprocess: null })
+    class FakeAudioContext {
+      destination = {}
+      createMediaStreamSource = node
+      createScriptProcessor = node
+      createGain = node
+      resume = vi.fn().mockResolvedValue(undefined)
+      close = vi.fn().mockResolvedValue(undefined)
+    }
+    const sockets: FakeSocket[] = []
+    class FakeSocket {
+      static OPEN = 1
+      readyState = 0
+      onopen: null | (() => void) = null
+      onerror: null | (() => void) = null
+      onclose: null | ((event: { code: number }) => void) = null
+      onmessage = null
+      send = vi.fn()
+      constructor() { sockets.push(this) }
+      close() {
+        if (this.readyState === 3) {return}
+        this.readyState = 3
+        this.onclose?.({ code: 1000 })
+      }
+    }
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] })
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+    return { sockets, stop, getUserMedia }
+  }
+
+  it.each([1000, 1006])('rejects startup and releases the microphone on pre-open close %s', async code => {
+    vi.useFakeTimers()
+    const { sockets, stop } = audioAndSocket()
+    const events = handlers()
+    const session = new GrokRealtimeSession(events)
+    const outcome = session.start([]).then(() => 'resolved', (error: Error) => error.message)
+    await Promise.resolve()
+    sockets[0].readyState = 3
+    sockets[0].onclose?.({ code })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await Promise.race([outcome, Promise.resolve('pending')])).toBe('Grok realtime connection closed before opening')
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(events.onClosed).toHaveBeenCalledTimes(1)
+  })
+
+  it('settles explicit cancellation while connecting without waiting for a close event', async () => {
+    const { sockets, stop } = audioAndSocket()
+    const events = handlers()
+    const session = new GrokRealtimeSession(events)
+    const outcome = session.start([]).then(() => 'resolved', (error: Error) => error.message)
+    await Promise.resolve()
+    sockets[0].close = vi.fn()
+    session.close()
+    expect(await outcome).toBe('Grok realtime session closed during startup')
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(events.onClosed).toHaveBeenCalledTimes(1)
+    expect(sockets[0].send).not.toHaveBeenCalled()
+  })
+
+  it('stops a late microphone stream after cancellation without opening a socket', async () => {
+    const { sockets, stop, getUserMedia } = audioAndSocket()
+    let grant!: (stream: { getTracks: () => { stop: typeof stop }[] }) => void
+    getUserMedia.mockReturnValueOnce(new Promise(resolve => { grant = resolve }))
+    const events = handlers()
+    const session = new GrokRealtimeSession(events)
+    const outcome = session.start([]).then(() => 'resolved', (error: Error) => error.message)
+    session.close()
+    grant({ getTracks: () => [{ stop }] })
+    expect(await outcome).toBe('Grok realtime session closed during microphone startup')
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(sockets).toHaveLength(0)
+    expect(events.onClosed).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens normally and cleans up once on a later socket disconnect', async () => {
+    const { sockets, stop } = audioAndSocket()
+    const events = handlers()
+    const session = new GrokRealtimeSession(events)
+    const opening = session.start([])
+    await Promise.resolve()
+    sockets[0].readyState = WebSocket.OPEN
+    sockets[0].onopen?.()
+    await opening
+    expect(session.connected).toBe(true)
+    expect(JSON.parse(sockets[0].send.mock.calls[0][0])).toMatchObject({ type: 'session.update', session: { voice: 'eve' } })
+    sockets[0].readyState = 3
+    sockets[0].onclose?.({ code: 1006 })
+    session.close()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(events.onClosed).toHaveBeenCalledTimes(1)
   })
 })
