@@ -870,6 +870,17 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+// Recovery journals only counts. Without the rejected scope's own error a
+// pending record cannot be diagnosed from desktop.log, so recovery logs each
+// rejection when a logger is supplied.
+function describeRecoveryScope(scope: unknown): string {
+  const candidate = scope as { key?: unknown; profile?: unknown; kind?: unknown } | null
+  const key = typeof candidate?.key === 'string' ? candidate.key : ''
+  const kind = typeof candidate?.kind === 'string' ? candidate.kind : 'scope'
+
+  return key ? `${kind} ${key}` : kind
+}
+
 function resultOutcome(updateOk: boolean, restoreOk: boolean): ManagedUpdateOutcome {
   if (updateOk && restoreOk) {
     return 'updated'
@@ -1140,6 +1151,7 @@ async function recoverManagedSshScopes<TScope>(deps: {
   attempts?: number
   awaitClearance: () => Promise<null | Pick<RemoteUpdateObservation, 'exitCode' | 'receipt'> | void>
   completeRecovery: () => Promise<void>
+  log?: (line: string) => void
   maxAttempts?: number
   recordFailedAttempt?: (attempts: number) => Promise<void>
   restoreScope: (scope: TScope) => Promise<unknown>
@@ -1152,6 +1164,15 @@ async function recoverManagedSshScopes<TScope>(deps: {
   const clearance = await deps.awaitClearance()
   await deps.afterClearance?.()
   const results = await Promise.allSettled(deps.scopes.map(scope => deps.restoreScope(scope)))
+
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') {
+      deps.log?.(
+        `[ssh-update] restore of ${describeRecoveryScope(deps.scopes[index])} failed: ${errorMessage(result.reason)}`
+      )
+    }
+  })
+
   const restoreFailures = results.filter(result => result.status === 'rejected').length
   const attempts = (deps.attempts ?? 0) + (restoreFailures > 0 ? 1 : 0)
 

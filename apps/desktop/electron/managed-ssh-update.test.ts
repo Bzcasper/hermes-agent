@@ -180,6 +180,33 @@ test('a scope that never restores stops fencing the connection after bounded rel
   assert.doesNotThrow(() => last.gate.assertCanMutate('homelab'))
 })
 
+test('a rejected restore is logged with the scope and its own error', async () => {
+  const lines: string[] = []
+
+  const { results } = await recoverManagedSshScopes({
+    log: line => lines.push(line),
+    scopes: [
+      { kind: 'registry', key: 'conn:homelab::default', profile: 'default' },
+      { kind: 'registry', key: 'conn:homelab::stuck', profile: 'stuck' }
+    ],
+    awaitClearance: async () => ({ exitCode: null, receipt: null }),
+    restoreScope: async scope => {
+      if (scope.profile === 'stuck') {
+        throw new Error('serve never became healthy')
+      }
+    },
+    completeRecovery: async () => undefined
+  })
+
+  assert.deepEqual(
+    results.map(result => result.status),
+    ['fulfilled', 'rejected']
+  )
+  assert.deepEqual(lines, [
+    '[ssh-update] restore of registry conn:homelab::stuck failed: serve never became healthy'
+  ])
+})
+
 test('a correlated remote exit 0 ends durable recovery on the first failed restore', async () => {
   const success = await relaunchRecoveryWithStuckScope({
     attempts: 0,

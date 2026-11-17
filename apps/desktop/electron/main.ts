@@ -11105,6 +11105,7 @@ async function recoverManagedSshUpdate(record) {
               ? ensureManagedSshBackendAtKey(record.source, scope.profile, scope.key, recoveryCorrelation, 'profile')
               : ensureManagedSshBackend(record.source, scope.profile, recoveryCorrelation),
         completeRecovery: async () => clearManagedSshRecovery(connectionId, record.correlationId),
+        log: line => sshRememberLog(line),
         recordFailedAttempt: async next => recordManagedSshRecoveryAttempt(connectionId, record.correlationId, next)
       })
 
